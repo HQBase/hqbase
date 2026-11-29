@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.4.6
+
+### New
+
+- Add **Reply all**. When it adds a recipient that **Reply** does not, a message shows **Reply all**
+  between **Reply** and **Forward**. **To** gets the **Reply** recipients and the other **To**
+  recipients, and **Cc** gets the **Cc** recipients. HQBase removes duplicates and your own mailbox
+  addresses, and never copies **Bcc** recipients. On a reply that you already started, **Reply all**
+  adds the missing recipients and keeps your text.
+- Move conversations to Trash from the list on desktop. A **Move conversation to Trash** button
+  shows on a row when you point at it. A checkbox on each row and a select-all checkbox in the
+  header let you move many conversations at one time. HQBase shows the progress and reports how
+  many conversations moved.
+- Close the composer as soon as you select **Send**. A **Sending message…** notice shows while
+  HQBase delivers the message, then changes to **Message sent.** If sending fails, the composer
+  opens again with the reason and a **Retry** action. If delivery may already have started, HQBase
+  says **Message may have been sent.** and **Retry** never delivers a second copy.
+- Update a deployment that you installed from a terminal with `pnpm hqbase update --name <name>`.
+  Apply its saved configuration again with `pnpm hqbase redeploy --name <name>`. Run both commands
+  from a checkout of the newest stable release. A newer checkout stops with the tag to check out.
+
+### Fixed
+
+- Keep ChatGPT and other MCP clients connected after the one-hour access token expires. When a
+  client registered the `refresh_token` grant, HQBase adds `offline_access` to its `/mcp` and
+  `/mcp/full` authorization requests, so the client gets a refresh token. The consent page shows
+  **Stay connected until you revoke access**. Reconnect such a client once after the update.
+- Stop content inside `<noscript>` in a received message from showing as normal message content.
+- Update `sanitize-html`, Zod, Hono, and other dependencies to versions with security fixes.
+
 ## 1.4.5
 
 ### Fixed
