@@ -1,7 +1,8 @@
 import type * as React from "react";
-import { PiChats, PiPaperclip, PiStar } from "react-icons/pi";
+import { PiChats, PiPaperclip, PiStar, PiTrash } from "react-icons/pi";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Checkbox } from "@/components/ui/checkbox";
 import { LabelMenu, LabelStack } from "@/features/labels/label-controls";
 import type { MailLabel } from "@/features/labels/types";
 import { cn } from "@/lib/cn";
@@ -21,6 +22,12 @@ type MessageListItemProps = {
   onSelect: (conversation: ConversationSummary) => void;
   onToggleLabel?: (label: MailLabel, assigned: boolean) => Promise<void> | void;
   onToggleStar: (conversation: ConversationSummary) => void;
+  /** Moves the conversation to Trash with one click. The control shows when the pointer is on the row. */
+  onTrash?: ((conversation: ConversationSummary) => void) | undefined;
+  /** Adds a checkbox that selects the row for an action on several conversations. */
+  selection?: { checked: boolean; onChange: (checked: boolean) => void } | undefined;
+  /** Keeps the selection lane in a row without a checkbox, so that all rows of a list align. */
+  reserveSelectionLane?: boolean;
 };
 
 export function MessageListItem({
@@ -33,8 +40,12 @@ export function MessageListItem({
   onLabelsChanged,
   onSelect,
   onToggleLabel,
-  onToggleStar
+  onToggleStar,
+  onTrash,
+  selection,
+  reserveSelectionLane = false
 }: MessageListItemProps): React.ReactElement {
+  const hasSelectionLane = reserveSelectionLane || Boolean(selection);
   const isUnread = conversation.unreadCount > 0;
   const timestamp = formatConversationTimestamp(conversationActivityTimestamp(conversation));
   const correspondent = correspondentLabel(conversation);
@@ -48,22 +59,14 @@ export function MessageListItem({
       .toUpperCase() || "?";
 
   return (
-    <a
-      className={mailListRowClassName(isActive)}
-      href={href}
-      onClick={(event) => {
-        if (
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
-          return;
-        }
-        event.preventDefault();
-        onSelect(conversation);
-      }}
+    // The row is not a link. The subject is the link, and its ::after covers the row. The row
+    // controls are siblings above it, so that no interactive control is inside the link.
+    <div
+      className={cn(
+        mailListRowClassName(isActive || selection?.checked === true, hasSelectionLane),
+        "relative"
+      )}
+      data-message-row
     >
       <Avatar
         aria-hidden="true"
@@ -72,7 +75,19 @@ export function MessageListItem({
       >
         <AvatarFallback className="font-medium uppercase">{avatarInitial}</AvatarFallback>
       </Avatar>
-      <span className="col-start-3 row-start-2 flex shrink-0 self-end justify-self-end sm:col-start-1 sm:row-start-1 sm:self-center sm:justify-self-auto">
+      <span className="col-start-3 row-start-2 z-10 flex shrink-0 self-end justify-self-end sm:col-start-1 sm:row-start-1 sm:items-center sm:self-center sm:justify-self-auto">
+        {hasSelectionLane ? (
+          <span className="hidden size-6 shrink-0 items-center justify-center sm:flex">
+            {selection ? (
+              <Checkbox
+                aria-label={`Select conversation: ${conversation.subject || "No subject"}`}
+                checked={selection.checked}
+                className="border-muted-foreground/60 shadow-none"
+                onCheckedChange={(checked) => selection.onChange(checked === true)}
+              />
+            ) : null}
+          </span>
+        ) : null}
         <button
           aria-label={conversation.isStarred ? "Unstar conversation" : "Star conversation"}
           aria-pressed={conversation.isStarred}
@@ -133,16 +148,31 @@ export function MessageListItem({
           />
         ) : null}
         <span className="min-w-0 flex-1 sm:mr-2 sm:overflow-hidden">
-          <span
+          <a
             className={cn(
-              "block truncate sm:inline",
+              "block truncate after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring sm:inline",
               isUnread
                 ? "font-semibold text-foreground dark:text-white"
                 : "font-normal text-foreground/85 dark:text-white/65"
             )}
+            data-message-row-link
+            href={href}
+            onClick={(event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
+                return;
+              }
+              event.preventDefault();
+              onSelect(conversation);
+            }}
           >
             {conversation.subject || "No subject"}
-          </span>
+          </a>
           <span
             className={cn(
               "block truncate sm:inline",
@@ -157,7 +187,7 @@ export function MessageListItem({
       {assignedLabels.length > 0 ? (
         <span
           className={cn(
-            "col-start-2 row-start-2 z-10 flex w-max items-center justify-end self-end justify-self-end overflow-visible sm:hidden",
+            "col-start-2 row-start-2 pointer-events-none z-10 flex w-max items-center justify-end self-end justify-self-end overflow-visible sm:hidden",
             labelContainerClass
           )}
           data-message-labels="compact"
@@ -188,7 +218,7 @@ export function MessageListItem({
       ) : assignedLabels.length > 0 ? (
         <span
           className={cn(
-            "z-10 hidden w-fit min-w-0 max-w-[75%] items-center justify-self-end overflow-hidden sm:col-start-4 sm:row-start-1 sm:flex",
+            "z-10 hidden w-fit min-w-0 max-w-[75%] items-center justify-self-end overflow-hidden pointer-events-none sm:col-start-4 sm:row-start-1 sm:flex",
             labelContainerClass
           )}
           data-message-labels="desktop"
@@ -214,7 +244,18 @@ export function MessageListItem({
       >
         {timestamp}
       </time>
-    </a>
+      {onTrash ? (
+        <button
+          aria-label="Move conversation to Trash"
+          className="pointer-events-none z-10 col-start-3 row-start-1 hidden h-8 min-h-8 w-full items-center justify-end justify-self-stretch rounded-md bg-[hsl(var(--message-row-surface))] pr-2 text-muted-foreground opacity-0 transition-colors focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-start-6 sm:flex [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100"
+          onClick={() => onTrash(conversation)}
+          title="Move to Trash"
+          type="button"
+        >
+          <PiTrash aria-hidden="true" className="pointer-events-none size-4" />
+        </button>
+      ) : null}
+    </div>
   );
 }
 

@@ -3,7 +3,6 @@ import { toast } from "sonner";
 
 import { createDraft, deleteDraft, listDrafts } from "@/features/drafts/api";
 import type { Draft } from "@/features/drafts/types";
-import { playNotificationSound } from "@/lib/notification-sounds";
 
 import { replyToMessage, sendMessage } from "./api";
 import { ComposeForm } from "./compose-form";
@@ -36,6 +35,7 @@ import { referencedInlineAttachmentIds } from "./email-images";
 import { useComposeAttachments } from "./use-compose-attachments";
 import { useComposeFrom } from "./use-compose-from";
 import { useDraftAutosave } from "./use-draft-autosave";
+import { composerMessageKey, useOptimisticSend } from "./use-optimistic-send";
 
 export function ComposeDialog({
   defaultFromMailboxId = null,
@@ -75,7 +75,6 @@ export function ComposeDialog({
   const [subject, setSubject] = React.useState("");
   const [html, setHtml] = React.useState("<p></p>");
   const [text, setText] = React.useState("");
-  const [isPending, setIsPending] = React.useState(false);
   const [saveState, setSaveState] = React.useState<DraftSaveState>("saved");
   const initialized = React.useRef(false);
   const initializationKeyRef = React.useRef<string | null>(null);
@@ -241,12 +240,10 @@ export function ComposeDialog({
     startSession
   ]);
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!draft || uploadCount > 0 || isSignaturePending || hasInvalidRecipients(to, cc, bcc))
-      return;
-    setIsPending(true);
-    try {
+  const { isPending, sendError, send } = useOptimisticSend({
+    blocked: () => sendBlocked,
+    deliver: async () => {
+      if (!draft) return;
       const referencedInlineIds = referencedInlineAttachmentIds(html, draft.id);
       const common = {
         from,
@@ -255,29 +252,19 @@ export function ComposeDialog({
         attachmentIds: attachments
           .filter((attachment) => !attachment.inline || referencedInlineIds.has(attachment.id))
           .map((attachment) => attachment.id),
-        draftId: draft.id
+        draftId: draft.id,
+        to: splitRecipients(to),
+        cc: splitRecipients(cc),
+        bcc: splitRecipients(bcc)
       };
-      if (mode === "reply" && message) {
-        await replyToMessage({
-          ...common,
-          messageId: message.id,
-          to: splitRecipients(to),
-          cc: splitRecipients(cc),
-          bcc: splitRecipients(bcc)
-        });
-      } else {
-        await sendMessage({
-          ...common,
-          to: splitRecipients(to),
-          cc: splitRecipients(cc),
-          bcc: splitRecipients(bcc),
-          subject
-        });
-      }
-      playNotificationSound("outgoing-email");
-      toast.success(mode === "reply" ? "Reply sent." : "Message sent.", {
-        id: `outgoing-email:${draft.id}`
-      });
+      await (mode === "reply" && message
+        ? replyToMessage({ ...common, messageId: message.id })
+        : sendMessage({ ...common, subject }));
+    },
+    draftId: draft?.id ?? null,
+    isReply: mode === "reply" && message !== null,
+    messageKey: composerMessageKey({ attachments, bcc, cc, subject, text, to }),
+    onDelivered: () => {
       invalidateComposer();
       initialized.current = false;
       draftRef.current = null;
@@ -287,11 +274,30 @@ export function ComposeDialog({
       onOpenChangeRef.current(false);
       onDraftsChange?.();
       onSent();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Sending failed.");
-    } finally {
-      setIsPending(false);
+    },
+    onFailed: () => {
+      // A reply whose conversation is no longer on screen opens as a window so it stays visible.
+      if (
+        presentation === "thread" &&
+        (!inlineTarget || inlineTarget.hasAttribute("data-composer-parking"))
+      ) {
+        onDetach?.();
+      }
     }
+  });
+  const sendBlocked =
+    isPending ||
+    isSignaturePending ||
+    uploadCount > 0 ||
+    !draft ||
+    identities.length === 0 ||
+    !text.trim() ||
+    splitRecipients(to).length === 0 ||
+    hasInvalidRecipients(to, cc, bcc);
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    void send();
   }
 
   async function discard() {
@@ -307,15 +313,6 @@ export function ComposeDialog({
   }
 
   if (!open) return null;
-  const sendDisabled =
-    isPending ||
-    isSignaturePending ||
-    uploadCount > 0 ||
-    !draft ||
-    identities.length === 0 ||
-    !text.trim() ||
-    splitRecipients(to).length === 0 ||
-    hasInvalidRecipients(to, cc, bcc);
   const content = (
     <ComposeForm
       attachments={attachments}
@@ -332,7 +329,8 @@ export function ComposeDialog({
       mode={mode}
       presentation={presentation}
       ready={Boolean(draft && initialized.current)}
-      sendDisabled={sendDisabled}
+      sendDisabled={sendBlocked}
+      sendError={sendError}
       signatureDisabled={isSignaturePending}
       signature={draft?.signature ?? emptyAutomaticSignature}
       subject={subject}
@@ -377,11 +375,12 @@ export function ComposeDialog({
       dockIndex={dockIndex}
       dockTarget={dockTarget}
       formId={formId}
+      hidden={isPending}
       inlineTarget={inlineTarget}
       minimized={minimized}
       open={open}
       presentation={presentation}
-      sendDisabled={sendDisabled}
+      sendDisabled={sendBlocked}
       status={draftStatus(saveState)}
       title={composeTitle(mode)}
       windowSlot={windowSlot}

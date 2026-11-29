@@ -160,20 +160,24 @@ export async function acceptSend(
   payload: SendPayload,
   providerId: string
 ): Promise<MessageSummary> {
-  // R2 receipt lets a later request finish storage even if D1 fails after provider acceptance.
-  await env.MAIL_OBJECTS.put(row.receipt_r2_key, JSON.stringify({ messageId: providerId }), {
-    httpMetadata: { contentType: "application/json" }
-  }).catch(() => undefined);
-  // D1 can still preserve acceptance when the independent R2 receipt is unavailable.
-  await createDatabase(env.DB)
-    .update(sendOperations)
-    .set({
-      status: "accepted",
-      providerMessageId: providerId,
-      updatedAt: nowIso()
-    })
-    .where(eq(sendOperations.id, row.id))
-    .run();
+  // Record acceptance in R2 and D1 at the same time. Each copy lets a later request finish storage
+  // without another delivery when the other copy is unavailable. Wait for both writes so that a D1
+  // failure cannot end the request before the R2 receipt is written.
+  const [, accepted] = await Promise.allSettled([
+    env.MAIL_OBJECTS.put(row.receipt_r2_key, JSON.stringify({ messageId: providerId }), {
+      httpMetadata: { contentType: "application/json" }
+    }),
+    createDatabase(env.DB)
+      .update(sendOperations)
+      .set({
+        status: "accepted",
+        providerMessageId: providerId,
+        updatedAt: nowIso()
+      })
+      .where(eq(sendOperations.id, row.id))
+      .run()
+  ]);
+  if (accepted.status === "rejected") throw accepted.reason;
   return finishSend(env, row, payload, providerId);
 }
 

@@ -9,6 +9,7 @@ export function ComposeSurface({
   dockIndex,
   dockTarget,
   formId,
+  hidden = false,
   inlineTarget,
   minimized,
   open,
@@ -26,6 +27,7 @@ export function ComposeSurface({
   dockIndex: number;
   dockTarget: HTMLElement | null;
   formId: string;
+  hidden?: boolean | undefined;
   inlineTarget: HTMLElement | null;
   minimized?: boolean | undefined;
   open: boolean;
@@ -58,7 +60,12 @@ export function ComposeSurface({
 
   return (
     <>
-      {presentation === "thread" ? (
+      {hidden ? (
+        // Keep the composer body mounted while a send is in flight so a failure can restore it.
+        <div data-compose-hidden hidden>
+          {bodyMount}
+        </div>
+      ) : presentation === "thread" ? (
         <ThreadComposeSurface
           formId={formId}
           inlineTarget={inlineTarget}

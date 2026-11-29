@@ -123,14 +123,15 @@ describe("contacts page", () => {
     await flushHookEffects(() => newEmail?.click());
     expect(onCompose).toHaveBeenCalledWith("alice@example.com");
 
-    const exchange = Array.from(view.container.querySelectorAll("a")).find((anchor) =>
+    const exchangeLink = Array.from(view.container.querySelectorAll("a")).find((anchor) =>
       anchor.textContent?.includes("Project timing")
     );
+    const exchange = exchangeLink?.closest("[data-message-row]");
     expect(exchange?.className).toContain("hover:bg-hover");
     expect(exchange?.className).toContain("sm:py-2");
     expect(exchange?.className).toContain("sm:grid-cols-[2rem_minmax(7rem,18%)");
     expect(view.container.firstElementChild?.className).toContain("bg-list");
-    await flushHookEffects(() => exchange?.click());
+    await flushHookEffects(() => exchangeLink?.click());
     expect(onOpenConversation).toHaveBeenCalledWith(
       expect.objectContaining({ folder: "inbox", id: "message-1" })
     );

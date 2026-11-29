@@ -34,13 +34,20 @@ export async function storeMessageBody(
   const projection = searchTextProjection(text);
   const textR2Key = projection.truncated ? `${base}/body.txt` : null;
   const htmlR2Key = html ? `${base}/body.html` : null;
-  if (textR2Key)
-    await bucket.put(textR2Key, text, {
-      httpMetadata: { contentType: "text/plain; charset=utf-8" }
-    });
-  if (htmlR2Key)
-    await bucket.put(htmlR2Key, html ?? "", {
-      httpMetadata: { contentType: "text/html; charset=utf-8" }
-    });
+  // Write both parts at the same time, and wait for both before a failure ends the request.
+  const writes = await Promise.allSettled([
+    textR2Key
+      ? bucket.put(textR2Key, text, {
+          httpMetadata: { contentType: "text/plain; charset=utf-8" }
+        })
+      : null,
+    htmlR2Key
+      ? bucket.put(htmlR2Key, html ?? "", {
+          httpMetadata: { contentType: "text/html; charset=utf-8" }
+        })
+      : null
+  ]);
+  const failure = writes.find((write) => write.status === "rejected");
+  if (failure) throw failure.reason;
   return { textBody: projection.text, textR2Key, htmlR2Key };
 }

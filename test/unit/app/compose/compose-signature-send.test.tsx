@@ -60,7 +60,7 @@ vi.mock("@/features/compose/use-draft-autosave", () => ({
   })
 }));
 vi.mock("@/lib/notification-sounds", () => ({ playNotificationSound: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn() } }));
 
 import { ComposeDialog } from "@/features/compose/compose-dialog";
 
