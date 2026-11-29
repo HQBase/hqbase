@@ -1,5 +1,5 @@
 import fs from "node:fs";
-
+import { compareVersions } from "../release/manifest.mjs";
 import { optionalBoolean, requireString } from "./args.mjs";
 import { run } from "./command.mjs";
 import { createWranglerConfig, writeWranglerConfig } from "./config.mjs";
@@ -58,10 +58,26 @@ export function deployConfiguration(manifest, options = {}) {
       { dryRun: options.dryRun, env: { CLOUDFLARE_ACCOUNT_ID: manifest.accountId } }
     );
   } catch (error) {
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)}\nThe deployment record and generated configuration are saved. If a newer signed release is available, run "pnpm hqbase update --name ${manifest.name}" to deploy them with that release.`
-    );
+    const lines = [
+      error instanceof Error ? error.message : String(error),
+      "The deployment record and generated configuration are saved."
+    ];
+    // Only an older active release has an update path. A newer checkout names its own fix.
+    const older = olderActiveRelease(error);
+    if (older) {
+      lines.push(
+        `The Worker runs HQBase ${older.active}, and the signed stable release is ${older.stable}. Run "pnpm hqbase update --name ${manifest.name}" to deploy them with that release.`
+      );
+    }
+    throw new Error(lines.join("\n"));
   }
+}
+
+function olderActiveRelease(error) {
+  const output = typeof error?.output === "string" ? error.output : "";
+  const match = output.match(/the Worker runs HQBase (\S+), not the signed stable release (\S+)\./);
+  if (!match || compareVersions(match[1], match[2]) >= 0) return null;
+  return { active: match[1], stable: match[2] };
 }
 
 function loadDeployedManifest(name) {

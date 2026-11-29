@@ -27,8 +27,9 @@ export async function loadVerifiedRelease(options = {}) {
       );
     }
   } else if (compareVersions(manifest.version, options.checkedOutVersion ?? packageVersion) < 0) {
+    // The checkout must not be newer than the release it deploys. Name the tag to check out.
     throw new Error(
-      `HQBase ${options.checkedOutVersion ?? packageVersion} has not been published as a signed stable release yet.`
+      `HQBase ${options.checkedOutVersion ?? packageVersion} has not been published as a signed stable release yet. The newest signed stable release is ${manifest.version}. Run this command from a checkout of that release: git fetch --tags && git checkout v${manifest.version}`
     );
   }
 

@@ -172,13 +172,44 @@ describe("HQBase update and redeploy operators", () => {
   it("keeps the saved OAuth change and names the update command when the deploy refuses", () => {
     const manifest = deployedManifest();
     writeManifest(manifest);
-    const runCommand = () => {
-      throw new Error("Command failed (1): node scripts/release/deploy.mjs");
-    };
+    const runCommand = failingDeploy(
+      "Error: Refusing to deploy configuration: the Worker runs HQBase 1.4.0, not the signed stable release 1.4.5. Update the deployment first."
+    );
 
     expect(() =>
       configureOAuth({ mode: "official", name: manifest.name }, { runCommand })
     ).toThrowError(`pnpm hqbase update --name ${manifest.name}`);
     expect(existsSync(configPath(manifest.name))).toBe(true);
   });
+
+  it.each([
+    [
+      "the checkout is newer than the signed stable release",
+      "Error: HQBase 1.4.5 has not been published as a signed stable release yet. The newest signed stable release is 1.4.0. Run this command from a checkout of that release: git fetch --tags && git checkout v1.4.0"
+    ],
+    [
+      "the Worker runs a newer release than the signed stable release",
+      "Error: Refusing to deploy configuration: the Worker runs HQBase 1.4.5, not the signed stable release 1.4.0. Update the deployment first."
+    ]
+  ])("does not suggest an update when %s", (_case, output) => {
+    const manifest = deployedManifest();
+    writeManifest(manifest);
+    let message = "";
+    try {
+      redeployDeployment({ name: manifest.name }, { runCommand: failingDeploy(output) });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(message).toContain("The deployment record and generated configuration are saved.");
+    expect(message).not.toContain("pnpm hqbase update");
+  });
 });
+
+function failingDeploy(output) {
+  return () => {
+    const error = new Error("Command failed (1): node scripts/release/deploy.mjs");
+    error.output = `${output}\n`;
+    throw error;
+  };
+}
