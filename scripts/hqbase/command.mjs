@@ -32,7 +32,12 @@ export function run(command, args = [], options = {}) {
     // A missing status means the child never reported an exit code. On POSIX that is a signal,
     // but on Windows it is usually a spawn failure whose cause lives only in `result.error`.
     const detail = result.error ? ` (${result.error.message})` : "";
-    throw new Error(`Command failed (${result.status ?? "no exit code"}): ${label}${detail}`);
+    const error = new Error(
+      `Command failed (${result.status ?? "no exit code"}): ${label}${detail}`
+    );
+    // Callers can read the command output to explain the failure.
+    error.output = `${stdout}${stderr}`;
+    throw error;
   }
 
   return options.stdoutOnly ? stdout : `${stdout}${stderr}`;

@@ -9,6 +9,7 @@ import { configureDomain } from "./domain.mjs";
 import { install } from "./install.mjs";
 import { configureOAuth } from "./oauth.mjs";
 import { printPostDeploy } from "./postdeploy.mjs";
+import { redeployDeployment, updateDeployment } from "./redeploy.mjs";
 import { reset } from "./reset.mjs";
 import { restore } from "./restore.mjs";
 
@@ -27,6 +28,12 @@ try {
       break;
     case "doctor":
       doctor(flags);
+      break;
+    case "update":
+      updateDeployment(flags);
+      break;
+    case "redeploy":
+      redeployDeployment(flags);
       break;
     case "oauth":
       configureOAuth(flags);
@@ -67,6 +74,8 @@ function printHelp() {
 Usage:
   pnpm hqbase button --repo-url https://github.com/OWNER/REPO
   pnpm hqbase install --name dev-01 [--domain example.com]
+  pnpm hqbase update --name dev-01 [--dry-run]
+  pnpm hqbase redeploy --name dev-01 [--dry-run]
   pnpm hqbase oauth --name dev-01 --mode official|customer
   pnpm hqbase domain --name dev-01 --app-domain app.example.com|--detach
   pnpm hqbase doctor --name dev-01
@@ -93,6 +102,15 @@ Install options:
   --skip-build           Skip pnpm build.
   --skip-deploy          Create resources/config/migrations without deploying Worker.
   --dry-run              Print commands without mutating Cloudflare.
+
+Update and redeploy:
+  update                 Install the current signed stable release with the saved configuration.
+                         Use it for a deployment that "install" created; in-app updates need
+                         Workers Builds.
+  redeploy               Write the generated configuration again from the deployment record and
+                         deploy it for the active signed release. The release version, database,
+                         secrets, and variables stay the same.
+  --dry-run              Print the deploy command without writing or deploying.
 
 OAuth options:
   --mode <mode>          Use official or customer-managed OAuth.

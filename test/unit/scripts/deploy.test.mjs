@@ -142,6 +142,16 @@ describe("HQBase release deployment", () => {
       await expect(
         loadVerifiedRelease({
           artifactFile,
+          checkedOutVersion: "1.3.0",
+          manifestFile,
+          publicKeyBase64
+        })
+      ).rejects.toThrow(
+        "HQBase 1.3.0 has not been published as a signed stable release yet. The newest signed stable release is 1.2.3. Run this command from a checkout of that release: git fetch --tags && git checkout v1.2.3"
+      );
+      await expect(
+        loadVerifiedRelease({
+          artifactFile,
           expectedVersion: "1.2.4",
           manifestFile,
           publicKeyBase64
