@@ -34,13 +34,17 @@ export async function storeMessageBody(
   const projection = searchTextProjection(text);
   const textR2Key = projection.truncated ? `${base}/body.txt` : null;
   const htmlR2Key = html ? `${base}/body.html` : null;
-  if (textR2Key)
-    await bucket.put(textR2Key, text, {
-      httpMetadata: { contentType: "text/plain; charset=utf-8" }
-    });
-  if (htmlR2Key)
-    await bucket.put(htmlR2Key, html ?? "", {
-      httpMetadata: { contentType: "text/html; charset=utf-8" }
-    });
+  await Promise.all([
+    textR2Key
+      ? bucket.put(textR2Key, text, {
+          httpMetadata: { contentType: "text/plain; charset=utf-8" }
+        })
+      : null,
+    htmlR2Key
+      ? bucket.put(htmlR2Key, html ?? "", {
+          httpMetadata: { contentType: "text/html; charset=utf-8" }
+        })
+      : null
+  ]);
   return { textBody: projection.text, textR2Key, htmlR2Key };
 }

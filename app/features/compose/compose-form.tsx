@@ -34,6 +34,7 @@ type ComposeFormProps = {
   replyMessage: MessageDetail | null;
   replyMessages: MessageDetail[];
   sendDisabled: boolean;
+  sendError?: string | null | undefined;
   signatureDisabled: boolean;
   signature: SignatureSnapshot;
   subject: string;
@@ -121,6 +122,18 @@ export function ComposeForm(props: ComposeFormProps): React.ReactElement {
             includedAttachments={props.includedAttachments}
             onRemove={props.onRemoveAttachment}
           />
+          {props.sendError ? (
+            <div
+              className="border-t border-destructive/30 bg-destructive/10 px-5 py-2 text-sm text-destructive"
+              data-compose-send-error
+              role="alert"
+            >
+              <span className="font-medium">
+                {props.mode === "reply" ? "Reply not sent." : "Message not sent."}
+              </span>{" "}
+              {props.sendError}
+            </div>
+          ) : null}
           <footer
             className={cn(
               "flex items-center justify-between gap-2 border-t bg-background/50 px-5 py-3",

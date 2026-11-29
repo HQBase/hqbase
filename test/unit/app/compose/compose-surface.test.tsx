@@ -152,4 +152,53 @@ describe("compose surface", () => {
 
     await view.unmount();
   });
+  it("keeps the editor body mounted while a send hides the composer", async () => {
+    let mounts = 0;
+
+    function Editor(): React.ReactElement {
+      React.useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <input aria-label="Draft body" defaultValue="Unsaved body" />;
+    }
+
+    const surface = (hidden: boolean) => (
+      <ComposeSurface
+        dockIndex={0}
+        dockTarget={null}
+        formId="compose-form"
+        hidden={hidden}
+        inlineTarget={null}
+        open
+        presentation="window"
+        sendDisabled={false}
+        status="Draft saved"
+        title="New message"
+        windowSlot={0}
+        onOpenChange={() => undefined}
+      >
+        <Editor />
+      </ComposeSurface>
+    );
+    const view = await renderComponent(surface(false));
+    await flushHookEffects();
+    const input = document.body.querySelector<HTMLInputElement>('[aria-label="Draft body"]');
+    if (input) input.value = "Typed before send";
+
+    await view.rerender(surface(true));
+    await flushHookEffects();
+    const hidden = view.container.querySelector<HTMLElement>("[data-compose-hidden]");
+    expect(hidden?.hidden).toBe(true);
+    expect(hidden?.querySelector('[aria-label="Draft body"]')).not.toBeNull();
+    expect(document.body.querySelector('[aria-label="Draft body"]')).toBeNull();
+
+    await view.rerender(surface(false));
+    await flushHookEffects();
+    expect(view.container.querySelector("[data-compose-hidden]")).toBeNull();
+    expect(document.body.querySelector<HTMLInputElement>('[aria-label="Draft body"]')?.value).toBe(
+      "Typed before send"
+    );
+    expect(mounts).toBe(1);
+    await view.unmount();
+  });
 });

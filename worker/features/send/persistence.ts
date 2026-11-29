@@ -90,8 +90,11 @@ export async function finishSend(
     );
   }
   await env.DB.batch(statements);
-  await deleteObjectKeys(env.MAIL_OBJECTS, [operation.payload_r2_key, operation.receipt_r2_key]);
-  return storedResult(env.DB, payload.message.id);
+  const [, result] = await Promise.all([
+    deleteObjectKeys(env.MAIL_OBJECTS, [operation.payload_r2_key, operation.receipt_r2_key]),
+    storedResult(env.DB, payload.message.id)
+  ]);
+  return result;
 }
 
 export async function storedResult(db: D1Database, id: string): Promise<MessageSummary> {
