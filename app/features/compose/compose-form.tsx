@@ -15,6 +15,7 @@ import type { ComposeMode } from "./compose-state";
 import type { RichEmailImage } from "./email-images";
 import { ReplyQuotePreview } from "./reply-quote-preview";
 import { RichEmailEditor } from "./rich-email-editor";
+import { type SendFailure, sendFailureTitle } from "./use-optimistic-send";
 
 type ComposeFormProps = {
   attachments: DraftAttachment[];
@@ -34,6 +35,7 @@ type ComposeFormProps = {
   replyMessage: MessageDetail | null;
   replyMessages: MessageDetail[];
   sendDisabled: boolean;
+  sendError?: SendFailure | null | undefined;
   signatureDisabled: boolean;
   signature: SignatureSnapshot;
   subject: string;
@@ -121,6 +123,23 @@ export function ComposeForm(props: ComposeFormProps): React.ReactElement {
             includedAttachments={props.includedAttachments}
             onRemove={props.onRemoveAttachment}
           />
+          {props.sendError ? (
+            <div
+              className={cn(
+                "border-t px-5 py-2 text-sm",
+                props.sendError.kind === "failed"
+                  ? "border-destructive/30 bg-destructive/10 text-destructive"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+              )}
+              data-compose-send-error={props.sendError.kind}
+              role="alert"
+            >
+              <span className="font-medium">
+                {sendFailureTitle(props.sendError.kind, props.mode === "reply")}
+              </span>{" "}
+              {props.sendError.reason}
+            </div>
+          ) : null}
           <footer
             className={cn(
               "flex items-center justify-between gap-2 border-t bg-background/50 px-5 py-3",

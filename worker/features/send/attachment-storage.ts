@@ -7,15 +7,18 @@ export async function stageOutgoingAttachments(
   bucket: R2Bucket,
   attachments: StoredOutgoingAttachment[]
 ): Promise<void> {
-  try {
-    for (const attachment of attachments) {
-      await bucket.put(attachment.r2Key, attachment.content, {
+  // Write independent objects at the same time, but wait for every write before cleanup.
+  const results = await Promise.allSettled(
+    attachments.map((attachment) =>
+      bucket.put(attachment.r2Key, attachment.content, {
         httpMetadata: { contentType: attachment.contentType }
-      });
-    }
-  } catch (error) {
+      })
+    )
+  );
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) {
     await cleanupStagedObjects(bucket, attachments);
-    throw error;
+    throw failure.reason;
   }
 }
 

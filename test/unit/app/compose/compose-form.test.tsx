@@ -85,4 +85,60 @@ describe("compose form", () => {
     expect(signature?.getAttribute("contenteditable")).toBeNull();
     await view.unmount();
   });
+  it("shows the send failure reason above the footer", async () => {
+    vi.mocked(listUsableSignatures).mockResolvedValue({
+      automaticSignatureId: null,
+      signatures: []
+    });
+    const view = await renderComponent(
+      <ComposeForm
+        attachments={[]}
+        bcc=""
+        cc=""
+        contextLabel={null}
+        formId="compose-form"
+        from="support@example.com"
+        fromDisabled={false}
+        html="<p>Hello</p>"
+        identities={[
+          { address: "support@example.com", displayName: "Support", mailboxId: "mailbox-1" }
+        ]}
+        includedAttachments={[]}
+        isPending={false}
+        mode="reply"
+        presentation="window"
+        ready
+        replyMessage={null}
+        replyMessages={[]}
+        sendDisabled={false}
+        sendError={{ kind: "failed", reason: "Mailbox access changed." }}
+        signature={{ mode: "none", id: null, name: "", html: "", text: "" }}
+        signatureDisabled={false}
+        subject=""
+        to="reader@example.net"
+        onDiscard={() => undefined}
+        onEditorChange={() => undefined}
+        onFiles={() => undefined}
+        onImages={async () => []}
+        onManageSignatures={() => undefined}
+        onRemoveAttachment={() => undefined}
+        onSetBcc={() => undefined}
+        onSetCc={() => undefined}
+        onSetFrom={() => undefined}
+        onSetSignature={() => undefined}
+        onSetSubject={() => undefined}
+        onSetTo={() => undefined}
+        onSubmit={() => undefined}
+      />
+    );
+    await flushHookEffects();
+
+    const alert = view.container.querySelector<HTMLElement>(
+      '[role="alert"][data-compose-send-error]'
+    );
+    expect(alert?.textContent).toBe("Reply not sent. Mailbox access changed.");
+    expect(alert?.dataset.composeSendError).toBe("failed");
+    expect(alert?.nextElementSibling?.tagName).toBe("FOOTER");
+    await view.unmount();
+  });
 });
