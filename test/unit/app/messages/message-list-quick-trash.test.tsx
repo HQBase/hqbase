@@ -121,7 +121,7 @@ describe("conversation list quick Trash and selection", () => {
       restricted.container.querySelectorAll('button[aria-label="Move conversation to Trash"]')
     ).toHaveLength(1);
     // Every row of a list that offers selection reserves the selection lane, so that columns align.
-    const restrictedRows = restricted.container.querySelectorAll<HTMLAnchorElement>("a");
+    const restrictedRows = restricted.container.querySelectorAll<HTMLElement>("[data-message-row]");
     expect(restrictedRows).toHaveLength(2);
     for (const row of restrictedRows) expect(row.className).toContain("sm:grid-cols-[3.5rem_");
     await restricted.unmount();
@@ -131,7 +131,26 @@ describe("conversation list quick Trash and selection", () => {
     expect(
       plain.container.querySelector('button[aria-label="Move conversation to Trash"]')
     ).toBeNull();
-    expect(plain.container.querySelector("a")?.className).toContain("sm:grid-cols-[2rem_");
+    expect(plain.container.querySelector("[data-message-row]")?.className).toContain(
+      "sm:grid-cols-[2rem_"
+    );
     await plain.unmount();
+  });
+
+  it("keeps every row control outside the conversation link", async () => {
+    const list = await renderList({ conversations: [conversation(1)] });
+    const row = list.container.querySelector<HTMLElement>("[data-message-row]");
+    const link = row?.querySelector<HTMLAnchorElement>("[data-message-row-link]");
+
+    expect(row?.tagName).toBe("DIV");
+    expect(row?.querySelectorAll("a")).toHaveLength(1);
+    expect(link?.textContent).toBe("Subject 1");
+    expect(link?.querySelector("a, button, input, [role]")).toBeNull();
+    // The star, the selection checkbox, and the Trash button are siblings of the link.
+    expect(row?.querySelectorAll("button").length).toBeGreaterThanOrEqual(3);
+    for (const control of row?.querySelectorAll("button") ?? []) {
+      expect(link?.contains(control)).toBe(false);
+    }
+    await list.unmount();
   });
 });
