@@ -8,14 +8,14 @@ allowBuilds:
 
 overrides:
   '@better-auth/core': 1.7.0-rc.6
-  '@hono/node-server': 2.0.12
+  '@hono/node-server': 2.1.11
   '@tiptap/extension-bubble-menu': 3.30.5
   '@tiptap/extension-floating-menu': 3.30.5
-  hono: 4.13.13
-  fast-uri: 3.1.8
-  ip-address: 10.7.3
+  hono: 4.13.23
+  fast-uri: 3.1.9
+  ip-address: 10.7.7
   nanoid@3: 3.3.18
-  qs: 6.16.0
+  qs: 6.16.2
   postcss: 8.5.23
 
 minimumReleaseAgeExclude:
