@@ -1,10 +1,10 @@
 import { optionalBoolean, optionalString, requireString } from "./args.mjs";
-import { run } from "./command.mjs";
 import { writeWranglerConfig } from "./config.mjs";
 import { cloudflareOAuthConfig } from "./install.mjs";
-import { configPath, loadManifest, writeManifest } from "./manifest.mjs";
+import { loadManifest, writeManifest } from "./manifest.mjs";
+import { deployConfiguration } from "./redeploy.mjs";
 
-export function configureOAuth(flags) {
+export function configureOAuth(flags, options = {}) {
   const name = requireString(flags, "name");
   const mode = requireString(flags, "mode");
   const dryRun = optionalBoolean(flags, "dry-run");
@@ -18,7 +18,9 @@ export function configureOAuth(flags) {
   writeManifest(manifest, { dryRun });
   writeWranglerConfig(manifest, { dryRun });
   if (!dryRun && !skipDeploy) {
-    run("node", ["scripts/release/deploy.mjs", "--config", configPath(name)]);
+    // Deploy only the configuration. A full release deploy finds the current release already
+    // active and does not apply the new OAuth variables, or updates to a newer release unasked.
+    deployConfiguration(manifest, { runCommand: options.runCommand });
   }
   console.log(
     dryRun
