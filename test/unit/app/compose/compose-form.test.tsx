@@ -111,7 +111,7 @@ describe("compose form", () => {
         replyMessage={null}
         replyMessages={[]}
         sendDisabled={false}
-        sendError="Mailbox access changed."
+        sendError={{ kind: "failed", reason: "Mailbox access changed." }}
         signature={{ mode: "none", id: null, name: "", html: "", text: "" }}
         signatureDisabled={false}
         subject=""
@@ -137,6 +137,7 @@ describe("compose form", () => {
       '[role="alert"][data-compose-send-error]'
     );
     expect(alert?.textContent).toBe("Reply not sent. Mailbox access changed.");
+    expect(alert?.dataset.composeSendError).toBe("failed");
     expect(alert?.nextElementSibling?.tagName).toBe("FOOTER");
     await view.unmount();
   });

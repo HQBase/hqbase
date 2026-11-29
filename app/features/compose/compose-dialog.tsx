@@ -35,7 +35,7 @@ import { referencedInlineAttachmentIds } from "./email-images";
 import { useComposeAttachments } from "./use-compose-attachments";
 import { useComposeFrom } from "./use-compose-from";
 import { useDraftAutosave } from "./use-draft-autosave";
-import { useOptimisticSend } from "./use-optimistic-send";
+import { composerMessageKey, useOptimisticSend } from "./use-optimistic-send";
 
 export function ComposeDialog({
   defaultFromMailboxId = null,
@@ -263,6 +263,7 @@ export function ComposeDialog({
     },
     draftId: draft?.id ?? null,
     isReply: mode === "reply" && message !== null,
+    messageKey: composerMessageKey({ attachments, bcc, cc, subject, text, to }),
     onDelivered: () => {
       invalidateComposer();
       initialized.current = false;

@@ -10,7 +10,7 @@ type CapturedComposeProps = {
   html: string;
   isPending: boolean;
   sendDisabled: boolean;
-  sendError?: string | null;
+  sendError?: { kind: string; reason: string } | null;
   to: string;
   onEditorChange: (html: string, text: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   resetAutosave: vi.fn(),
   sendMessage: vi.fn(),
   playNotificationSound: vi.fn(),
-  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn() }
+  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), warning: vi.fn() }
 }));
 
 vi.mock("@/features/drafts/api", () => ({
@@ -68,6 +68,7 @@ vi.mock("sonner", () => ({ toast: mocks.toast }));
 
 import { ComposeDialog } from "@/features/compose/compose-dialog";
 import { draftRecoveryKey } from "@/features/compose/compose-state";
+import { ApiRequestError } from "@/lib/api-client";
 
 const draft: Draft = {
   id: "draft-optimistic",
@@ -99,6 +100,21 @@ const mailbox = {
   createdAt: draft.updatedAt,
   updatedAt: draft.updatedAt
 };
+const replyMessage = {
+  id: "message-1",
+  mailboxId: "mailbox-1",
+  direction: "inbound",
+  fromAddress: "reader@example.net",
+  fromName: null,
+  replyTo: [],
+  to: ["support@example.com"],
+  cc: [],
+  subject: "Question",
+  attachments: [],
+  receivedAt: draft.updatedAt,
+  sentAt: null,
+  createdAt: draft.updatedAt
+} as unknown as MessageDetail;
 const toastId = `outgoing-email:${draft.id}`;
 const submitEvent = () => ({ preventDefault: vi.fn() }) as unknown as FormEvent<HTMLFormElement>;
 
@@ -144,6 +160,7 @@ describe("optimistic send", () => {
     mocks.toast.error.mockReset();
     mocks.toast.loading.mockReset();
     mocks.toast.success.mockReset();
+    mocks.toast.warning.mockReset();
     localStorage.clear();
   });
 
@@ -191,7 +208,7 @@ describe("optimistic send", () => {
       html: "<p>Edited words</p>",
       isPending: false,
       sendDisabled: false,
-      sendError: "Sending domain is not ready.",
+      sendError: { kind: "failed", reason: "Sending domain is not ready." },
       to: "reader@example.net"
     });
     expect(mocks.toast.error).toHaveBeenCalledWith("Message not sent.", {
@@ -214,8 +231,10 @@ describe("optimistic send", () => {
     const { onOpenChange, view } = await openComposer();
 
     await flushHookEffects(() => mocks.form?.onSubmit(submitEvent()));
-    expect(mocks.form?.sendError).toBe("Network unavailable.");
+    expect(mocks.form?.sendError).toEqual({ kind: "failed", reason: "Network unavailable." });
     await flushHookEffects(() => mocks.form?.onEditorChange("<p>Second try</p>", "Second try"));
+    // An edit answers the failure reason.
+    expect(mocks.form?.sendError).toBeNull();
 
     const action = mocks.toast.error.mock.calls[0]?.[1]?.action as ToastAction;
     await flushHookEffects(() => action.onClick());
@@ -234,21 +253,7 @@ describe("optimistic send", () => {
   });
 
   it("detaches a failed reply when its conversation is no longer visible", async () => {
-    const message = {
-      id: "message-1",
-      mailboxId: "mailbox-1",
-      direction: "inbound",
-      fromAddress: "reader@example.net",
-      fromName: null,
-      replyTo: [],
-      to: ["support@example.com"],
-      cc: [],
-      subject: "Question",
-      attachments: [],
-      receivedAt: draft.updatedAt,
-      sentAt: null,
-      createdAt: draft.updatedAt
-    } as unknown as MessageDetail;
+    const message = replyMessage;
     const replyDraft = { ...draft, replyToMessageId: message.id };
     mocks.listDrafts.mockResolvedValue([replyDraft]);
     mocks.replyToMessage.mockRejectedValue(new Error("Mailbox access changed."));
@@ -290,6 +295,78 @@ describe("optimistic send", () => {
     const idleUnload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(idleUnload);
     expect(idleUnload.defaultPrevented).toBe(false);
+    await view.unmount();
+  });
+
+  it("detaches a failed reply when its conversation closes during the send", async () => {
+    const request = deferred<{ id: string }>();
+    mocks.listDrafts.mockResolvedValue([{ ...draft, replyToMessageId: replyMessage.id }]);
+    mocks.replyToMessage.mockReturnValue(request.promise);
+    const conversation = document.createElement("section");
+    const parking = document.createElement("section");
+    parking.dataset.composerParking = "";
+    const onDetach = vi.fn();
+    const props = {
+      draftId: null,
+      mailboxes: [mailbox],
+      message: replyMessage,
+      mode: "reply" as const,
+      open: true,
+      presentation: "thread" as const,
+      onDetach,
+      onOpenChange: vi.fn(),
+      onSent: vi.fn()
+    };
+    const view = await renderComponent(<ComposeDialog {...props} inlineTarget={conversation} />);
+    await flushHookEffects();
+    await flushHookEffects();
+
+    await flushHookEffects(() => mocks.form?.onSubmit(submitEvent()));
+    // The person leaves the conversation, so the host moves the reply to its parking element.
+    await view.rerender(<ComposeDialog {...props} inlineTarget={parking} />);
+    await flushHookEffects(() => request.reject(new Error("Mailbox access changed.")));
+
+    expect(onDetach).toHaveBeenCalledOnce();
+    expect(mocks.surface?.hidden).toBe(false);
+    await view.unmount();
+  });
+
+  it("labels a pending or uncertain result as possibly sent and keeps it after an edit", async () => {
+    const reason =
+      "Delivery is pending or uncertain. Do not send another copy. Reference: snd_uncertain";
+    mocks.sendMessage.mockRejectedValue(new ApiRequestError(reason, 409, "SEND_OUTCOME_UNKNOWN"));
+    const { view } = await openComposer();
+
+    await flushHookEffects(() => mocks.form?.onSubmit(submitEvent()));
+
+    expect(mocks.form?.sendError).toEqual({ kind: "uncertain", reason });
+    expect(mocks.toast.warning).toHaveBeenCalledWith("Message may have been sent.", {
+      id: toastId,
+      description: reason,
+      action: expect.objectContaining({ label: "Retry" })
+    });
+    expect(mocks.toast.error).not.toHaveBeenCalled();
+    await flushHookEffects(() => mocks.form?.onEditorChange("<p>Changed</p>", "Changed"));
+    expect(mocks.form?.sendError?.kind).toBe("uncertain");
+    await view.unmount();
+  });
+
+  it("labels an accepted send that is not saved yet as sent", async () => {
+    const reason =
+      "Mail was accepted. Retry this same operation to finish storage; do not send a new copy.";
+    mocks.sendMessage.mockRejectedValue(
+      new ApiRequestError(reason, 503, "SEND_ACCEPTED_STORAGE_PENDING")
+    );
+    const { view } = await openComposer();
+
+    await flushHookEffects(() => mocks.form?.onSubmit(submitEvent()));
+
+    expect(mocks.form?.sendError).toEqual({ kind: "accepted", reason });
+    expect(mocks.toast.warning).toHaveBeenCalledWith(
+      "Message sent, but not saved yet.",
+      expect.objectContaining({ description: reason })
+    );
+    expect(mocks.toast.error).not.toHaveBeenCalled();
     await view.unmount();
   });
 });

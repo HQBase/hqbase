@@ -15,6 +15,7 @@ import type { ComposeMode } from "./compose-state";
 import type { RichEmailImage } from "./email-images";
 import { ReplyQuotePreview } from "./reply-quote-preview";
 import { RichEmailEditor } from "./rich-email-editor";
+import { type SendFailure, sendFailureTitle } from "./use-optimistic-send";
 
 type ComposeFormProps = {
   attachments: DraftAttachment[];
@@ -34,7 +35,7 @@ type ComposeFormProps = {
   replyMessage: MessageDetail | null;
   replyMessages: MessageDetail[];
   sendDisabled: boolean;
-  sendError?: string | null | undefined;
+  sendError?: SendFailure | null | undefined;
   signatureDisabled: boolean;
   signature: SignatureSnapshot;
   subject: string;
@@ -124,14 +125,19 @@ export function ComposeForm(props: ComposeFormProps): React.ReactElement {
           />
           {props.sendError ? (
             <div
-              className="border-t border-destructive/30 bg-destructive/10 px-5 py-2 text-sm text-destructive"
-              data-compose-send-error
+              className={cn(
+                "border-t px-5 py-2 text-sm",
+                props.sendError.kind === "failed"
+                  ? "border-destructive/30 bg-destructive/10 text-destructive"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+              )}
+              data-compose-send-error={props.sendError.kind}
               role="alert"
             >
               <span className="font-medium">
-                {props.mode === "reply" ? "Reply not sent." : "Message not sent."}
+                {sendFailureTitle(props.sendError.kind, props.mode === "reply")}
               </span>{" "}
-              {props.sendError}
+              {props.sendError.reason}
             </div>
           ) : null}
           <footer

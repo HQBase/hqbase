@@ -5,6 +5,29 @@ type ApiError = {
   };
 };
 
+/** A failed API request. `code` is the server error code when the response included one. */
+export class ApiRequestError extends Error {
+  readonly code: string | null;
+  readonly status: number;
+
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function requestError(response: Response, data: unknown): ApiRequestError {
+  const body =
+    typeof data === "object" && data && "error" in data ? (data as ApiError).error : null;
+  return new ApiRequestError(
+    body?.message ?? "Request failed.",
+    response.status,
+    body?.code ?? null
+  );
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   return apiRequest<T>(path, { method: "GET" });
 }
@@ -14,11 +37,7 @@ export async function apiGetPage<T>(
 ): Promise<{ data: T; nextPageUrl: string | null }> {
   const response = await fetch(path, { credentials: "include", method: "GET" });
   const data = (await readResponseJson(response)) as T | ApiError;
-  if (!response.ok) {
-    const message =
-      typeof data === "object" && data && "error" in data ? data.error.message : "Request failed.";
-    throw new Error(message);
-  }
+  if (!response.ok) throw requestError(response, data);
   if (data === null) throw new Error("The server returned an invalid response.");
   return { data: data as T, nextPageUrl: nextPageUrl(response.headers.get("link")) };
 }
@@ -166,11 +185,7 @@ async function apiRequest<T>(path: string, init: RequestInit): Promise<T> {
   });
 
   const data = (await readResponseJson(response)) as T | ApiError;
-  if (!response.ok) {
-    const message =
-      typeof data === "object" && data && "error" in data ? data.error.message : "Request failed.";
-    throw new Error(message);
-  }
+  if (!response.ok) throw requestError(response, data);
   if (data === null && response.status !== 204) {
     throw new Error("The server returned an invalid response.");
   }
