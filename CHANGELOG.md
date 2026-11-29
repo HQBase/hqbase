@@ -1,9 +1,37 @@
 # Changelog
 
-## Unreleased
+## 1.4.5
 
 ### Fixed
 
+- Return `404` for a missing file under `/assets/`, `/fonts/`, `/icons/`, or `/sounds/`, not the
+  app page. HQBase 1.4.4 included this change, but Cloudflare served the app page before the Worker
+  could run. A browser or an installed app could keep that page in place of a script, and a page
+  such as Settings then failed to open. These directories now run the Worker first. Each request to
+  them counts as a Worker request; the installed app cache serves most of them.
+
+## 1.4.4
+
+### Fixed
+
+- Keep the app visible when a page or the message editor cannot open. HQBase reloads once after a
+  load failure. If the failure continues, HQBase says that it could not open the page and offers
+  **Reload**. Before, the window could stay blank until a hard reload.
+- Keep wrong files out of the installed app cache. The service worker reads each file from the
+  network and installs only when every file is correct. A missing script or style now returns
+  `404`, not the app page.
+- Let the offline page open from the installed app cache when the server redirects
+  `/offline.html`.
+
+## 1.4.3
+
+### Fixed
+
+- Let MCP clients such as ChatGPT discover the HQBase tools. The attachment file name rule in the
+  tool list now works without Unicode regular expression support. Unicode file names stay valid,
+  and unsafe characters are still rejected.
+- Declare any media type for attachment downloads in the Mail API OpenAPI documents. Generated
+  clients now accept typed files, for example PNG or PDF.
 - Update ProseMirror, the MCP SDK, Hono, and other dependencies to versions with security fixes.
   This includes a fix for unsafe content pasted into the message editor.
 - Keep MCP connections from ChatGPT and other clients active after their access token expires.
