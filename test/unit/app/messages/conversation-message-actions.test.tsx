@@ -56,6 +56,50 @@ afterEach(() => {
 });
 
 describe("conversation message actions", () => {
+  it("shows Reply all only when the message has other recipients", async () => {
+    const onCompose = vi.fn();
+    const groupMessage: MessageDetail = {
+      ...firstMessage,
+      id: "msg_group",
+      to: ["support@example.com", "partner@example.net"],
+      cc: ["sales@example.com"]
+    };
+    const view = await renderComponent(
+      <ConversationMessages
+        messages={[firstMessage, groupMessage]}
+        onCompose={onCompose}
+        ownAddresses={["support@example.com", "sales@example.com"]}
+      />
+    );
+    document.body.appendChild(view.container);
+
+    const actions = (id: string) =>
+      [
+        ...view.container.querySelectorAll<HTMLButtonElement>(`[data-compose-message-id="${id}"]`)
+      ].map((button) => button.textContent);
+    expect(actions("msg_1")).toEqual(["Reply", "Forward"]);
+    expect(actions("msg_group")).toEqual(["Reply", "Reply all", "Forward"]);
+
+    const replyAll = view.container.querySelector<HTMLButtonElement>(
+      '[data-compose-action="replyAll"][data-compose-message-id="msg_group"]'
+    );
+    expect(replyAll?.getAttribute("aria-label")).toBe(
+      "Reply all to message from customer@example.com"
+    );
+    await flushHookEffects(() => replyAll?.click());
+    expect(onCompose).toHaveBeenCalledWith(groupMessage, "replyAll");
+
+    await view.rerender(
+      <ConversationMessages
+        messages={[{ ...groupMessage, to: ["support@example.com"] }]}
+        onCompose={onCompose}
+        ownAddresses={["support@example.com", "sales@example.com"]}
+      />
+    );
+    expect(actions("msg_group")).toEqual(["Reply", "Forward"]);
+    await view.unmount();
+  });
+
   it("targets every expanded message for compose and folder actions", async () => {
     const onCompose = vi.fn();
     const onMessageAction = vi.fn().mockResolvedValue(undefined);

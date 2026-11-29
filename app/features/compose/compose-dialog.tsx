@@ -19,13 +19,12 @@ import {
   draftStatus,
   emptyAutomaticSignature,
   findDraftForComposer,
-  forwardedMessage,
   hasInvalidRecipients,
   legacyDraftRecoveryKey,
   migrateDraftRecovery,
+  newDraftInput,
   normalizeDraftHtml,
   readNewestDraftRecovery,
-  replyRecipients,
   replySendingIdentity,
   sendingIdentities,
   splitRecipients
@@ -36,6 +35,7 @@ import { useComposeAttachments } from "./use-compose-attachments";
 import { useComposeFrom } from "./use-compose-from";
 import { useDraftAutosave } from "./use-draft-autosave";
 import { composerMessageKey, useOptimisticSend } from "./use-optimistic-send";
+import { useReplyAllRequest } from "./use-reply-all";
 
 export function ComposeDialog({
   defaultFromMailboxId = null,
@@ -50,6 +50,7 @@ export function ComposeDialog({
   mode = "new",
   open,
   presentation = "window",
+  replyAllRequest = 0,
   threadContext,
   threadMessages = [],
   windowSlot = 0,
@@ -159,36 +160,21 @@ export function ComposeDialog({
         if (draftId && !existing) {
           throw new Error("Draft not found.");
         }
-        const forwarded = mode === "forward" && message ? forwardedMessage(message) : null;
         const preferredIdentity =
           mode === "reply" && message
             ? replySendingIdentity(message, identities, defaultIdentity)
             : defaultIdentity;
         const initial =
           existing ??
-          (await createDraft({
-            mailboxId: preferredIdentity?.mailboxId ?? null,
-            replyToMessageId,
-            forwardOfMessageId,
-            from: preferredIdentity?.address ?? "",
-            to:
-              mode === "reply" && message
-                ? replyRecipients(message)
-                : mode === "new" && initialTo
-                  ? [initialTo]
-                  : [],
-            cc: [],
-            bcc: [],
-            subject:
-              mode === "reply" && message
-                ? `Re: ${message.subject.replace(/^re:\s*/i, "")}`
-                : mode === "forward" && message
-                  ? `Fwd: ${message.subject.replace(/^(fw|fwd):\s*/i, "")}`
-                  : "",
-            text: forwarded?.text ?? "",
-            html: forwarded?.html ?? "<p></p>",
-            signature: { mode: "automatic" }
-          }));
+          (await createDraft(
+            newDraftInput(
+              mode,
+              message,
+              preferredIdentity,
+              initialTo,
+              replyAllRequest > 0 ? mailboxes : null
+            )
+          ));
         if (generation !== generationRef.current) return;
         if (!existing) onDraftsChangeRef.current?.();
         const exactRecoveryKey = draftRecoveryKey(initial.id);
@@ -233,12 +219,25 @@ export function ComposeDialog({
     defaultIdentity,
     draftId,
     initialTo,
+    mailboxes,
+    replyAllRequest,
     replyToMessageId,
     forwardOfMessageId,
     initializeAutosave,
     replaceAttachments,
     startSession
   ]);
+  useReplyAllRequest({
+    bcc,
+    cc,
+    draftId: draft?.id ?? null,
+    mailboxes,
+    message: mode === "reply" ? message : null,
+    request: replyAllRequest,
+    setCc,
+    setTo,
+    to
+  });
 
   const { isPending, sendError, send } = useOptimisticSend({
     blocked: () => sendBlocked,

@@ -5,7 +5,8 @@ import type { AppRoute, MailFolderId } from "@/lib/routes";
 
 import type { ComposeMode } from "./compose-state";
 
-type ContextMode = Extract<ComposeMode, "reply" | "forward">;
+// Reply all opens the reply composer for its message with more recipients.
+export type ComposeAction = Extract<ComposeMode, "reply" | "forward"> | "replyAll";
 
 export type ComposerOrigin = {
   folder: MailFolderId;
@@ -24,7 +25,7 @@ export type ComposerSessionView = {
 export type OpenContextInput = {
   message: MessageDetail;
   messages: MessageDetail[];
-  mode: ContextMode;
+  mode: ComposeAction;
   onSent?: (() => void) | undefined;
   origin: ComposerOrigin;
   route: AppRoute;
@@ -43,6 +44,7 @@ export type ComposerControls = {
   openContext: (input: OpenContextInput) => string;
   openDraft: (input: OpenDraftInput) => string;
   openNew: (initialTo?: string) => string;
+  ownAddresses: readonly string[];
   registerInlineTarget: (sessionId: string, target: HTMLElement | null) => void;
   sessions: readonly ComposerSessionView[];
 };
@@ -51,6 +53,7 @@ const fallbackControls: ComposerControls = {
   openContext: () => "",
   openDraft: () => "",
   openNew: () => "",
+  ownAddresses: [],
   registerInlineTarget: () => undefined,
   sessions: []
 };
