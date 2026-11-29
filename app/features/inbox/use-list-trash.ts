@@ -5,6 +5,11 @@ import { runConversationAction } from "@/features/messages/api";
 import type { ConversationAction, ConversationSummary } from "@/features/messages/types";
 import type { MailFolderId } from "@/lib/routes";
 
+/** The number of Trash requests that one selection move sends at the same time. */
+const trashConcurrency = 4;
+/** The media query of the desktop list layout, which shows the selection lane. */
+const desktopListQuery = "(min-width: 640px)";
+
 type ListTrashOptions = {
   activeFolder: MailFolderId;
   canOrganizeConversation: (mailboxId: string | null) => boolean;
@@ -13,10 +18,14 @@ type ListTrashOptions = {
   onRefresh: () => Promise<void> | void;
 };
 
+export type TrashProgress = { done: number; total: number };
+
 export type ListTrash = {
   /** False in Trash: a conversation there cannot move to Trash again. */
   enabled: boolean;
   isTrashingSelection: boolean;
+  /** The progress of the selection move in the active folder, or null when none runs. */
+  trashProgress: TrashProgress | null;
   selectableCount: number;
   selectedCount: number;
   selectedThreadIds: ReadonlySet<string>;
@@ -27,6 +36,8 @@ export type ListTrash = {
   trashSelection: () => Promise<void>;
 };
 
+type Selection = { folder: MailFolderId; threadIds: ReadonlySet<string> };
+
 /** Moves conversations to Trash from the conversation list, one row or a selection of rows. */
 export function useListTrash({
   activeFolder,
@@ -36,17 +47,34 @@ export function useListTrash({
   onRefresh
 }: ListTrashOptions): ListTrash {
   // The selection belongs to one folder.
-  const [selection, setSelection] = React.useState<{
-    folder: MailFolderId;
-    threadIds: ReadonlySet<string>;
-  }>({ folder: activeFolder, threadIds: new Set() });
-  const [isTrashingSelection, setIsTrashingSelection] = React.useState(false);
+  const [selection, setSelection] = React.useState<Selection>({
+    folder: activeFolder,
+    threadIds: new Set()
+  });
+  // Selection moves by folder. A move continues when the person opens another folder.
+  const [moves, setMoves] = React.useState<Partial<Record<MailFolderId, TrashProgress>>>({});
+  const runningMoves = React.useRef(new Set<MailFolderId>());
   // Drop the selection when the folder changes, so that it does not return with the folder.
   if (selection.folder !== activeFolder) {
     setSelection({ folder: activeFolder, threadIds: new Set() });
   }
 
+  // Compact layouts do not show the selection lane, so they keep no selection.
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const desktop = window.matchMedia(desktopListQuery);
+    const clearOnCompact = () => {
+      if (desktop.matches) return;
+      setSelection((current) =>
+        current.threadIds.size === 0 ? current : { folder: current.folder, threadIds: new Set() }
+      );
+    };
+    desktop.addEventListener("change", clearOnCompact);
+    return () => desktop.removeEventListener("change", clearOnCompact);
+  }, []);
+
   const enabled = activeFolder !== "trash";
+  const trashProgress = moves[activeFolder] ?? null;
   const selectedThreadIds: ReadonlySet<string> =
     selection.folder === activeFolder ? selection.threadIds : new Set();
   const selectable = enabled
@@ -60,8 +88,20 @@ export function useListTrash({
     setSelection({ folder: activeFolder, threadIds });
   }
 
-  async function moveToTrash(conversation: ConversationSummary): Promise<void> {
-    const updated = await runConversationAction(conversation.id, "trash", activeFolder);
+  function setMoveProgress(folder: MailFolderId, progress: TrashProgress | null): void {
+    setMoves((current) => {
+      const next = { ...current };
+      if (progress) next[folder] = progress;
+      else delete next[folder];
+      return next;
+    });
+  }
+
+  async function moveToTrash(
+    conversation: ConversationSummary,
+    folder: MailFolderId
+  ): Promise<void> {
+    const updated = await runConversationAction(conversation.id, "trash", folder);
     onConversationAction(updated.threadId, "trash", updated.affected);
   }
 
@@ -71,7 +111,8 @@ export function useListTrash({
 
   return {
     enabled,
-    isTrashingSelection,
+    isTrashingSelection: trashProgress !== null,
+    trashProgress,
     selectableCount: selectable.length,
     selectedCount: selected.length,
     selectedThreadIds,
@@ -88,7 +129,7 @@ export function useListTrash({
     },
     trashConversation: async (conversation) => {
       try {
-        await moveToTrash(conversation);
+        await moveToTrash(conversation, activeFolder);
         toast.success("Conversation moved to Trash.");
       } catch {
         toast.error("The conversation could not be moved to Trash. Try again.");
@@ -96,20 +137,45 @@ export function useListTrash({
       refresh();
     },
     trashSelection: async () => {
-      if (isTrashingSelection || selected.length === 0) return;
-      setIsTrashingSelection(true);
+      const folder = activeFolder;
+      const batch = selected;
+      if (runningMoves.current.has(folder) || batch.length === 0) return;
+      runningMoves.current.add(folder);
+      const batchThreadIds = new Set(batch.map((conversation) => conversation.threadId));
+      setMoveProgress(folder, { done: 0, total: batch.length });
       let moved = 0;
       let failed = 0;
-      for (const conversation of selected) {
-        try {
-          await moveToTrash(conversation);
-          moved += 1;
-        } catch {
-          failed += 1;
+      let nextIndex = 0;
+      const moveNext = async (): Promise<void> => {
+        while (nextIndex < batch.length) {
+          const item = batch[nextIndex];
+          nextIndex += 1;
+          if (!item) continue;
+          try {
+            await moveToTrash(item, folder);
+            moved += 1;
+          } catch {
+            failed += 1;
+          }
+          setMoveProgress(folder, { done: moved + failed, total: batch.length });
         }
-      }
-      setIsTrashingSelection(false);
-      setSelectedThreadIds(new Set());
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(trashConcurrency, batch.length) }, () => moveNext())
+      );
+      runningMoves.current.delete(folder);
+      setMoveProgress(folder, null);
+      // Clear only the conversations of this move, and only while their folder is still open.
+      setSelection((current) =>
+        current.folder === folder
+          ? {
+              folder,
+              threadIds: new Set(
+                [...current.threadIds].filter((threadId) => !batchThreadIds.has(threadId))
+              )
+            }
+          : current
+      );
       if (moved > 0) {
         toast.success(
           moved === 1 ? "Conversation moved to Trash." : `${moved} conversations moved to Trash.`

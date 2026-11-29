@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useListTrash } from "@/features/inbox/use-list-trash";
 import type { ConversationSummary } from "@/features/messages/types";
@@ -44,7 +44,10 @@ function conversation(index: number, mailboxId = "mailbox-1"): ConversationSumma
 
 const conversations = [conversation(1), conversation(2), conversation(3, "mailbox-read-only")];
 
-async function renderListTrash(activeFolder: MailFolderId = "inbox") {
+async function renderListTrash(
+  activeFolder: MailFolderId = "inbox",
+  listConversations: ConversationSummary[] = conversations
+) {
   const onConversationAction = vi.fn();
   const onRefresh = vi.fn();
   const hook = await renderHook(
@@ -52,7 +55,7 @@ async function renderListTrash(activeFolder: MailFolderId = "inbox") {
       useListTrash({
         activeFolder: folder,
         canOrganizeConversation: (mailboxId) => mailboxId === "mailbox-1",
-        conversations,
+        conversations: listConversations,
         onConversationAction,
         onRefresh
       }),
@@ -70,6 +73,10 @@ describe("conversation list Trash", () => {
       affected: 1,
       threadId: id.replace("message", "thread")
     }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("selects only conversations the person can organize", async () => {
@@ -160,4 +167,101 @@ describe("conversation list Trash", () => {
     expect(hook.result.selectableCount).toBe(0);
     await hook.unmount();
   });
+
+  it("shows progress and keeps a selection made in another folder while a move runs", async () => {
+    const pending = pendingTrashRequests();
+    const { hook } = await renderListTrash();
+    await flushHookEffects(() => hook.result.selectAll(true));
+
+    let move: Promise<void> | undefined;
+    await flushHookEffects(() => {
+      move = hook.result.trashSelection();
+    });
+    expect(hook.result.trashProgress).toEqual({ done: 0, total: 2 });
+    expect(hook.result.isTrashingSelection).toBe(true);
+    await flushHookEffects(() => pending.resolveNext());
+    expect(hook.result.trashProgress).toEqual({ done: 1, total: 2 });
+
+    // The Inbox move continues in Sent, and Sent can start its own selection.
+    await hook.rerender("sent");
+    expect(hook.result.isTrashingSelection).toBe(false);
+    expect(hook.result.trashProgress).toBeNull();
+    await flushHookEffects(() =>
+      hook.result.setSelected(conversations[0] as ConversationSummary, true)
+    );
+
+    await flushHookEffects(async () => {
+      pending.resolveNext();
+      await move;
+    });
+    expect(mocks.runConversationAction).toHaveBeenCalledWith("message-2", "trash", "inbox");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("2 conversations moved to Trash.");
+    expect([...hook.result.selectedThreadIds]).toEqual(["thread-1"]);
+    await hook.unmount();
+  });
+
+  it("sends at most four Trash requests at the same time", async () => {
+    const pending = pendingTrashRequests();
+    const many = [1, 2, 3, 4, 5, 6].map((index) => conversation(index));
+    const { hook } = await renderListTrash("inbox", many);
+    await flushHookEffects(() => hook.result.selectAll(true));
+
+    let move: Promise<void> | undefined;
+    await flushHookEffects(() => {
+      move = hook.result.trashSelection();
+    });
+    expect(mocks.runConversationAction).toHaveBeenCalledTimes(4);
+    await flushHookEffects(() => hook.result.trashSelection());
+    expect(mocks.runConversationAction).toHaveBeenCalledTimes(4);
+
+    await flushHookEffects(() => pending.resolveNext());
+    expect(mocks.runConversationAction).toHaveBeenCalledTimes(5);
+    await flushHookEffects(async () => {
+      while (pending.count() > 0) {
+        pending.resolveNext();
+        await Promise.resolve();
+      }
+      await move;
+    });
+    expect(mocks.runConversationAction).toHaveBeenCalledTimes(6);
+    expect(hook.result.selectedCount).toBe(0);
+    expect(hook.result.trashProgress).toBeNull();
+    await hook.unmount();
+  });
+
+  it("clears the selection when the layout becomes compact", async () => {
+    const desktop = { matches: true, listeners: [] as Array<() => void> };
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      get matches() {
+        return desktop.matches;
+      },
+      addEventListener: (_type: string, listener: () => void) => desktop.listeners.push(listener),
+      removeEventListener: vi.fn()
+    } as unknown as MediaQueryList);
+    const { hook } = await renderListTrash();
+    await flushHookEffects(() => hook.result.selectAll(true));
+    expect(hook.result.selectedCount).toBe(2);
+
+    desktop.matches = false;
+    await flushHookEffects(() => {
+      for (const listener of desktop.listeners) listener();
+    });
+    expect(hook.result.selectedCount).toBe(0);
+    await hook.unmount();
+  });
 });
+
+/** Holds each Trash request until the test resolves it. */
+function pendingTrashRequests() {
+  const resolvers: Array<() => void> = [];
+  mocks.runConversationAction.mockImplementation(
+    (id: string) =>
+      new Promise((resolve) => {
+        resolvers.push(() => resolve({ affected: 1, threadId: id.replace("message", "thread") }));
+      })
+  );
+  return {
+    count: () => resolvers.length,
+    resolveNext: () => resolvers.shift()?.()
+  };
+}

@@ -22,10 +22,11 @@ export function SelectAllCheckbox({ listTrash }: { listTrash: ListTrash }): Reac
 
 /** The header actions for the selected conversations. */
 export function SelectionActions({ listTrash }: { listTrash: ListTrash }): React.ReactElement {
+  const progress = listTrash.trashProgress;
   return (
     <div className="flex items-center gap-1">
       <Button
-        className="gap-1.5"
+        className="gap-1.5 tabular-nums"
         disabled={listTrash.isTrashingSelection}
         onClick={() => void listTrash.trashSelection()}
         size="sm"
@@ -33,7 +34,7 @@ export function SelectionActions({ listTrash }: { listTrash: ListTrash }): React
         variant="outline"
       >
         <PiTrash aria-hidden="true" className="pointer-events-none size-3.5" />
-        Move to Trash
+        {progress ? `Moving ${progress.done} of ${progress.total}` : "Move to Trash"}
       </Button>
       <Button
         aria-label="Clear selection"
