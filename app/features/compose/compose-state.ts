@@ -1,7 +1,8 @@
 import type * as React from "react";
 import { z } from "zod";
-import type { Draft } from "@/features/drafts/types";
+import type { Draft, DraftInput } from "@/features/drafts/types";
 import type { Mailbox } from "@/features/mailboxes/types";
+import { replyAllRecipients, replyRecipients } from "@/features/messages/recipients";
 import type { MessageDetail } from "@/features/messages/types";
 import type { SignatureSnapshot } from "@/features/signatures/types";
 import { formatDateTime } from "@/lib/format";
@@ -31,6 +32,7 @@ export type ComposeDialogProps = {
   mode?: ComposeMode;
   open: boolean;
   presentation?: "window" | "thread";
+  replyAllRequest?: number;
   threadContext?: React.ReactNode;
   threadMessages?: MessageDetail[];
   windowSlot?: number;
@@ -114,12 +116,63 @@ export function hasInvalidRecipients(...values: string[]): boolean {
   return values.some((value) => invalidRecipients(value).length > 0);
 }
 
-export function replyRecipients(message: MessageDetail): string[] {
-  if (message.direction === "inbound")
-    return message.replyTo?.length ? message.replyTo : [message.fromAddress];
+// Adds only the addresses that To, Cc, and Bcc do not contain yet. It never removes one.
+export function addMissingRecipients(
+  fields: { to: string; cc: string; bcc: string },
+  add: { to: readonly string[]; cc: readonly string[] }
+): { to: string; cc: string } {
+  const present = new Set(
+    [fields.to, fields.cc, fields.bcc]
+      .flatMap((value) => splitRecipients(value))
+      .map((address) => address.toLowerCase())
+  );
+  const append = (value: string, addresses: readonly string[]) => {
+    const missing = addresses.filter((address) => {
+      const key = address.toLowerCase();
+      if (present.has(key)) return false;
+      present.add(key);
+      return true;
+    });
+    return missing.length === 0 ? value : [...splitRecipients(value), ...missing].join(", ");
+  };
+  return { to: append(fields.to, add.to), cc: append(fields.cc, add.cc) };
+}
 
-  const sender = message.fromAddress.toLowerCase();
-  return message.to.filter((address) => address.toLowerCase() !== sender);
+// A new draft starts with the recipients, subject, and forwarded copy of its target message.
+export function newDraftInput(
+  mode: ComposeMode,
+  message: MessageDetail | null,
+  identity: SendingIdentity | null,
+  initialTo: string,
+  replyAllMailboxes: readonly Mailbox[] | null
+): DraftInput {
+  const reply = mode === "reply" ? message : null;
+  const forward = mode === "forward" ? message : null;
+  const forwarded = forward ? forwardedMessage(forward) : null;
+  const recipients = reply
+    ? replyAllMailboxes
+      ? replyAllRecipients(
+          reply,
+          replyAllMailboxes.map((mailbox) => mailbox.address)
+        )
+      : { to: replyRecipients(reply), cc: [] }
+    : { to: mode === "new" && initialTo ? [initialTo] : [], cc: [] };
+  return {
+    mailboxId: identity?.mailboxId ?? null,
+    replyToMessageId: reply?.id ?? null,
+    forwardOfMessageId: forward?.id ?? null,
+    from: identity?.address ?? "",
+    ...recipients,
+    bcc: [],
+    subject: reply
+      ? `Re: ${reply.subject.replace(/^re:\s*/i, "")}`
+      : forward
+        ? `Fwd: ${forward.subject.replace(/^(fw|fwd):\s*/i, "")}`
+        : "",
+    text: forwarded?.text ?? "",
+    html: forwarded?.html ?? "<p></p>",
+    signature: { mode: "automatic" }
+  };
 }
 
 export function replySendingIdentity(

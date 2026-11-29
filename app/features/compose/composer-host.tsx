@@ -34,6 +34,7 @@ type ComposerSession = ComposerSessionView & {
   messages: MessageDetail[];
   minimized: boolean;
   onSent?: (() => void) | undefined;
+  replyAllRequest: number;
   sourceRoute: AppRoute | null;
 };
 
@@ -97,6 +98,7 @@ export function ComposerHost({
           minimized: false,
           mode: "new",
           origin: null,
+          replyAllRequest: 0,
           sourceRoute: null
         }
       ]);
@@ -107,8 +109,10 @@ export function ComposerHost({
 
   const openContext = React.useCallback(
     (input: OpenContextInput) => {
+      const mode = input.mode === "forward" ? "forward" : "reply";
+      const replyAll = input.mode === "replyAll" ? 1 : 0;
       const existing = sessionsRef.current.find(
-        (session) => session.mode === input.mode && session.message?.id === input.message.id
+        (session) => session.mode === mode && session.message?.id === input.message.id
       );
       if (existing) {
         updateSessions((current) =>
@@ -121,7 +125,8 @@ export function ComposerHost({
                   messages: input.messages,
                   minimized: false,
                   onSent: input.onSent,
-                  origin: input.origin
+                  origin: input.origin,
+                  replyAllRequest: session.replyAllRequest + replyAll
                 }
               : session
           )
@@ -141,9 +146,10 @@ export function ComposerHost({
           message: input.message,
           messages: input.messages,
           minimized: false,
-          mode: input.mode,
+          mode,
           onSent: input.onSent,
           origin: input.origin,
+          replyAllRequest: replyAll,
           sourceRoute: null
         }
       ]);
@@ -200,6 +206,7 @@ export function ComposerHost({
           minimized: false,
           mode: input.mode,
           origin: input.origin,
+          replyAllRequest: 0,
           sourceRoute: input.route
         }
       ]);
@@ -224,11 +231,16 @@ export function ComposerHost({
     []
   );
 
+  const ownAddresses = React.useMemo(
+    () => mailboxes.map((mailbox) => mailbox.address),
+    [mailboxes]
+  );
   const controls = React.useMemo<ComposerControls>(
     () => ({
       openContext,
       openDraft,
       openNew,
+      ownAddresses,
       registerInlineTarget,
       sessions: sessions.map(({ detached, draftId, id, mode, origin }) => ({
         detached,
@@ -238,7 +250,7 @@ export function ComposerHost({
         origin
       }))
     }),
-    [openContext, openDraft, openNew, registerInlineTarget, sessions]
+    [openContext, openDraft, openNew, ownAddresses, registerInlineTarget, sessions]
   );
 
   const closeSession = React.useCallback(
@@ -295,6 +307,7 @@ export function ComposerHost({
                 mode={session.mode}
                 open
                 presentation={presentation}
+                replyAllRequest={session.replyAllRequest}
                 threadContext={
                   session.messages.length > 0 ? (
                     <ConversationMessages compact messages={session.messages} />

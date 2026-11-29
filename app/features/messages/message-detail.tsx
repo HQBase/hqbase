@@ -349,6 +349,7 @@ export function MessageDetail({
               route: { kind: "mail", folder, messageId }
             });
           }}
+          ownAddresses={composer.ownAddresses}
         />
         {inlineSessions.map((session) => (
           <div className="px-4 pb-8 pt-2 sm:px-6" key={session.id}>

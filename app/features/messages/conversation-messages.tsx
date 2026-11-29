@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   PiArchive,
+  PiArrowBendDoubleUpLeft,
   PiArrowBendUpLeft,
   PiArrowBendUpRight,
   PiArrowCounterClockwise,
@@ -21,23 +22,27 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
+import type { ComposeAction } from "@/features/compose/composer-context";
 import { cn } from "@/lib/cn";
 import { formatDateTime } from "@/lib/format";
 import { MessageHtml, PlainTextMessage } from "./message-html";
+import { hasReplyAllRecipients } from "./recipients";
 import type { MessageDetail, MessageFolderAction } from "./types";
 
 export function ConversationMessages({
   compact = false,
   messages,
   onCompose,
-  onMessageAction
+  onMessageAction,
+  ownAddresses = []
 }: {
   compact?: boolean;
   messages: MessageDetail[];
-  onCompose?: (message: MessageDetail, mode: "reply" | "forward") => void;
+  onCompose?: (message: MessageDetail, mode: ComposeAction) => void;
   onMessageAction?:
     | ((message: MessageDetail, action: MessageFolderAction) => Promise<void> | void)
     | undefined;
+  ownAddresses?: readonly string[];
 }): React.ReactElement {
   const hiddenCount = Math.max(0, messages.length - 2);
   const threadId = messages[0]?.threadId ?? null;
@@ -141,43 +146,32 @@ export function ConversationMessages({
           ) : null}
         </div>
         {onCompose || onMessageAction ? (
-          <footer className="mt-5 flex flex-wrap items-center gap-2">
-            {onCompose ? (
-              <>
-                <Button
-                  aria-label={`Reply to message from ${message.fromAddress}`}
-                  className={cn(
-                    "rounded-full",
-                    isLast ? "h-9 min-w-24 px-4" : "h-8 min-w-0 px-3 text-xs"
-                  )}
-                  data-compose-action="reply"
-                  data-compose-message-id={message.id}
-                  onClick={() => onCompose(message, "reply")}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  <PiArrowBendUpLeft />
-                  Reply
-                </Button>
-                <Button
-                  aria-label={`Forward message from ${message.fromAddress}`}
-                  className={cn(
-                    "rounded-full",
-                    isLast ? "h-9 min-w-24 px-4" : "h-8 min-w-0 px-3 text-xs"
-                  )}
-                  data-compose-action="forward"
-                  data-compose-message-id={message.id}
-                  onClick={() => onCompose(message, "forward")}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  <PiArrowBendUpRight />
-                  Forward
-                </Button>
-              </>
-            ) : null}
+          <footer className="mt-5 flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {onCompose
+              ? composeActions(message, ownAddresses).map(
+                  ({ action, ariaLabel, icon: Icon, label }) => (
+                    <Button
+                      aria-label={ariaLabel}
+                      className={cn(
+                        "rounded-full",
+                        isLast
+                          ? "h-9 min-w-0 gap-1.5 px-2.5 sm:min-w-24 sm:gap-2 sm:px-4"
+                          : "h-8 min-w-0 gap-1.5 px-2.5 text-xs sm:gap-2 sm:px-3"
+                      )}
+                      data-compose-action={action}
+                      data-compose-message-id={message.id}
+                      key={action}
+                      onClick={() => onCompose(message, action)}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      <Icon />
+                      {label}
+                    </Button>
+                  )
+                )
+              : null}
             {onMessageAction ? (
               <MessageActions
                 isLast={isLast}
@@ -201,6 +195,44 @@ export function ConversationMessages({
       </article>
     );
   }
+}
+
+type ComposeActionItem = {
+  action: ComposeAction;
+  ariaLabel: string;
+  icon: React.ComponentType;
+  label: string;
+};
+
+// Reply all appears only when it adds a recipient that Reply does not.
+function composeActions(
+  message: MessageDetail,
+  ownAddresses: readonly string[]
+): ComposeActionItem[] {
+  const sender = message.fromAddress;
+  const actions: ComposeActionItem[] = [
+    {
+      action: "reply",
+      ariaLabel: `Reply to message from ${sender}`,
+      icon: PiArrowBendUpLeft,
+      label: "Reply"
+    },
+    {
+      action: "replyAll",
+      ariaLabel: `Reply all to message from ${sender}`,
+      icon: PiArrowBendDoubleUpLeft,
+      label: "Reply all"
+    },
+    {
+      action: "forward",
+      ariaLabel: `Forward message from ${sender}`,
+      icon: PiArrowBendUpRight,
+      label: "Forward"
+    }
+  ];
+  return actions.filter(
+    (item) => item.action !== "replyAll" || hasReplyAllRecipients(message, ownAddresses)
+  );
 }
 
 function MessageActions({

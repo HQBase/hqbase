@@ -10,13 +10,13 @@ import {
   invalidRecipients,
   normalizeDraftHtml,
   readDraftRecovery,
-  replyRecipients,
   replySendingIdentity,
   sendingIdentities,
   serializeDraft,
   splitRecipients
 } from "@/features/compose/compose-state";
 import type { Draft } from "@/features/drafts/types";
+import { replyRecipients } from "@/features/messages/recipients";
 import type { MessageDetail } from "@/features/messages/types";
 
 afterEach(() => vi.unstubAllGlobals());

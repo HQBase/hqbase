@@ -18,6 +18,7 @@ vi.mock("@/features/compose/compose-dialog", async () => {
           data-compose-minimized={props.minimized ? "true" : "false"}
           data-compose-mode={props.mode}
           data-compose-presentation={props.presentation}
+          data-compose-reply-all={props.replyAllRequest ?? 0}
           data-compose-to={props.initialTo}
           data-compose-window-slot={props.windowSlot}
         >
@@ -155,6 +156,25 @@ function Controls({ showInlineTarget = false }: { showInlineTarget?: boolean }) 
       >
         Open second reply draft
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          composer.openContext({
+            message,
+            messages: [message],
+            mode: "replyAll",
+            origin: {
+              folder: "inbox",
+              messageId: message.id,
+              threadId: message.threadId
+            },
+            route: originRoute
+          })
+        }
+      >
+        Reply all
+      </button>
+      <output data-composer-own-addresses>{composer.ownAddresses.join(",")}</output>
       <output data-composer-session-ids={composer.sessions.map((session) => session.id).join(",")}>
         {composer.sessions.map((session) => session.draftId ?? "new").join(",")}
       </output>
@@ -192,7 +212,61 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement | null {
+  return (
+    [...container.querySelectorAll("button")].find((button) => button.textContent === name) ?? null
+  );
+}
+
 describe("composer host", () => {
+  it("opens Reply all as the message's one reply composer and counts each request", async () => {
+    const view = await renderComponent(
+      <ComposerHost
+        defaultFromMailboxId={null}
+        mailboxes={[
+          {
+            id: "mailbox-1",
+            address: "support@example.com",
+            mailDomainId: "domain-1",
+            displayName: "Support",
+            kind: "human",
+            isActive: true,
+            deletedAt: null,
+            accessLevel: "agent",
+            createdAt: "now",
+            updatedAt: "now"
+          }
+        ]}
+        navigate={vi.fn()}
+        route={originRoute}
+        onDraftsChange={() => undefined}
+        onManageSignatures={() => undefined}
+        onSent={() => undefined}
+      >
+        {() => <Controls />}
+      </ComposerHost>
+    );
+    const replyComposers = () => view.container.querySelectorAll("[data-compose-mode='reply']");
+    const requests = () =>
+      [...replyComposers()].map((composer) => composer.getAttribute("data-compose-reply-all"));
+
+    expect(view.container.querySelector("[data-composer-own-addresses]")?.textContent).toBe(
+      "support@example.com"
+    );
+    await flushHookEffects(() => click(buttonNamed(view.container, "Reply")));
+    await vi.waitFor(() => expect(requests()).toEqual(["0"]));
+
+    await flushHookEffects(() => click(buttonNamed(view.container, "Reply all")));
+    await vi.waitFor(() => expect(requests()).toEqual(["1"]));
+
+    await flushHookEffects(() => click(buttonNamed(view.container, "Reply")));
+    await flushHookEffects(() => click(buttonNamed(view.container, "Reply all")));
+    await vi.waitFor(() => expect(requests()).toEqual(["2"]));
+    expect(view.container.querySelector("[data-compose-mode='replyAll']")).toBeNull();
+
+    await view.unmount();
+  });
+
   it("keeps separate new-message sessions and records their exact draft IDs", async () => {
     const view = await renderComponent(host(originRoute, vi.fn()));
 
