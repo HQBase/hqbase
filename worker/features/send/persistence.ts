@@ -90,11 +90,13 @@ export async function finishSend(
     );
   }
   await env.DB.batch(statements);
-  const [, result] = await Promise.all([
+  // Wait for the cleanup even when the result read fails, so that the runtime does not cancel it.
+  const [, result] = await Promise.allSettled([
     deleteObjectKeys(env.MAIL_OBJECTS, [operation.payload_r2_key, operation.receipt_r2_key]),
     storedResult(env.DB, payload.message.id)
   ]);
-  return result;
+  if (result.status === "rejected") throw result.reason;
+  return result.value;
 }
 
 export async function storedResult(db: D1Database, id: string): Promise<MessageSummary> {

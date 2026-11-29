@@ -34,7 +34,8 @@ export async function storeMessageBody(
   const projection = searchTextProjection(text);
   const textR2Key = projection.truncated ? `${base}/body.txt` : null;
   const htmlR2Key = html ? `${base}/body.html` : null;
-  await Promise.all([
+  // Write both parts at the same time, and wait for both before a failure ends the request.
+  const writes = await Promise.allSettled([
     textR2Key
       ? bucket.put(textR2Key, text, {
           httpMetadata: { contentType: "text/plain; charset=utf-8" }
@@ -46,5 +47,7 @@ export async function storeMessageBody(
         })
       : null
   ]);
+  const failure = writes.find((write) => write.status === "rejected");
+  if (failure) throw failure.reason;
   return { textBody: projection.text, textR2Key, htmlR2Key };
 }
