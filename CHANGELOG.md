@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.7
+
+### Fixed
+
+- Refuse a message that is too large to send before HQBase starts to send it. Cloudflare accepts at
+  most 25 MiB for the whole message, and attachments grow by about one third when they are sent.
+  The composer now shows **Message not sent.** with the reason, and the draft stays editable. Keep
+  attachments under about 18 MiB in total. Before, Cloudflare refused the message, the composer
+  showed **Message may have been sent.**, and the draft could not be changed. The Mail API and MCP
+  return `413 ATTACHMENTS_TOO_LARGE` for such a message.
+
 ## 1.4.6
 
 ### New
