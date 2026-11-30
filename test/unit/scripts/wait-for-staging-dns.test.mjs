@@ -133,6 +133,19 @@ it("does not accept successful rounds that end after the time limit", async () =
   expect(sleep).toHaveBeenCalledTimes(STAGING_DNS_ROUNDS - 1);
 });
 
+it("refuses a zone when one of its nameservers has no IPv4 address", async () => {
+  const system = systemResolver();
+  system.resolve4.mockImplementation(async (name) => {
+    if (name === "ns1.example.net") return ["192.0.2.1"];
+    throw noData();
+  });
+  const createResolver = vi.fn();
+  await expect(
+    waitForStagingDns(hostname, { system, createResolver, sleep: vi.fn() })
+  ).rejects.toThrow("has no IPv4 address");
+  expect(createResolver).not.toHaveBeenCalled();
+});
+
 it("stops when the system resolver fails for a reason other than a missing record", async () => {
   const failure = Object.assign(new Error("server failure"), { code: "ESERVFAIL" });
   const system = { resolveNs: vi.fn(async () => Promise.reject(failure)), resolve4: vi.fn() };

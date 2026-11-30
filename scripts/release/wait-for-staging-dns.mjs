@@ -32,11 +32,11 @@ export async function zoneNameserverAddresses(hostname, system) {
   const names = zone.includes(".") ? await answers(() => system.resolveNs(zone)) : [];
   if (names.length === 0)
     throw new Error("The staging hostname must be directly below its DNS zone.");
-  const addresses = (
-    await Promise.all(names.map((name) => answers(() => system.resolve4(name))))
-  ).flat();
-  if (addresses.length === 0) throw new Error("The staging DNS nameservers have no address.");
-  return addresses;
+  const addresses = await Promise.all(names.map((name) => answers(() => system.resolve4(name))));
+  // A nameserver that the wait cannot ask could still answer the runner's resolver.
+  if (addresses.some((list) => list.length === 0))
+    throw new Error("A staging DNS nameserver has no IPv4 address, so the wait cannot check it.");
+  return addresses.flat();
 }
 
 function authoritativeResolver(address) {
