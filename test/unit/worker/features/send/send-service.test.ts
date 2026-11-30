@@ -346,6 +346,82 @@ describe("send service", () => {
     expect(deleteObject).not.toHaveBeenCalled();
   });
 
+  it("refuses a message that is too large after encoding before it reserves a send", async () => {
+    const file = (id: string, sizeBytes: number, contentType: string) => ({
+      id,
+      draftId: "draft-1",
+      filename: `${id}.bin`,
+      contentType,
+      sizeBytes,
+      contentId: null,
+      r2Key: `drafts/user-1/draft-1/${id}`,
+      content: new Uint8Array([1, 2, 3]).buffer
+    });
+    // The sizes of the draft that Cloudflare refused: 21.8 MiB of files, about 29.9 MiB encoded.
+    vi.mocked(draftAttachmentObjects).mockResolvedValue([
+      file("attachment-pdf", 46_816, "application/pdf"),
+      file("attachment-wav", 22_815_738, "audio/wav")
+    ]);
+
+    await expect(
+      sendNewMessage(
+        env,
+        {
+          attachmentIds: ["attachment-pdf", "attachment-wav"],
+          bcc: [],
+          cc: [],
+          draftId: "draft-1",
+          from: mailbox.address,
+          subject: "Recording",
+          text: "Here is the recording.",
+          to: ["owner@example.com"]
+        },
+        "user-1"
+      )
+    ).rejects.toMatchObject({
+      code: "ATTACHMENTS_TOO_LARGE",
+      status: 413,
+      message: expect.stringContaining("Cloudflare accepts at most 25 MiB")
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(reserveSend).not.toHaveBeenCalled();
+    expect(markSendUnknown).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("sends 18 MiB of files, which fit the encoded limit", async () => {
+    send.mockResolvedValue({ messageId: "<cloudflare-large@example.com>" });
+    vi.mocked(draftAttachmentObjects).mockResolvedValue([
+      {
+        id: "attachment-large",
+        draftId: "draft-1",
+        filename: "large.bin",
+        contentType: "application/octet-stream",
+        sizeBytes: 18 * 1024 * 1024,
+        contentId: null,
+        r2Key: "drafts/user-1/draft-1/attachment-large",
+        content: new Uint8Array([1, 2, 3]).buffer
+      }
+    ]);
+
+    await sendNewMessage(
+      env,
+      {
+        attachmentIds: ["attachment-large"],
+        bcc: [],
+        cc: [],
+        draftId: "draft-1",
+        from: mailbox.address,
+        subject: "Large",
+        text: "Hello",
+        to: ["owner@example.com"]
+      },
+      "user-1"
+    );
+
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("uses the attachment's owning draft when an API client omits draftId", async () => {
     send.mockResolvedValue({ messageId: "<cloudflare-derived-inline@example.com>" });
     vi.mocked(draftAttachmentObjects).mockResolvedValue([
