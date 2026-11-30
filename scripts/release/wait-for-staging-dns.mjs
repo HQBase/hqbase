@@ -25,19 +25,18 @@ async function answers(lookup) {
 }
 
 export async function zoneNameserverAddresses(hostname, system) {
-  const labels = hostname.split(".");
-  // Start one label above the hostname, so that no query for the hostname goes to the cache.
-  for (let index = 1; index < labels.length - 1; index += 1) {
-    const zone = labels.slice(index).join(".");
-    const names = await answers(() => system.resolveNs(zone));
-    if (names.length === 0) continue;
-    const addresses = (
-      await Promise.all(names.map((name) => answers(() => system.resolve4(name))))
-    ).flat();
-    if (addresses.length === 0) throw new Error("The staging DNS nameservers have no address.");
-    return addresses;
-  }
-  throw new Error("The staging hostname has no DNS zone above it.");
+  // Ask only for the parent. It is the zone apex, so it exists. A query through the cache for a
+  // name below the zone that does not exist yet could make the cache refuse the hostname too
+  // (RFC 8020), so do not search other names.
+  const zone = hostname.split(".").slice(1).join(".");
+  const names = zone.includes(".") ? await answers(() => system.resolveNs(zone)) : [];
+  if (names.length === 0)
+    throw new Error("The staging hostname must be directly below its DNS zone.");
+  const addresses = (
+    await Promise.all(names.map((name) => answers(() => system.resolve4(name))))
+  ).flat();
+  if (addresses.length === 0) throw new Error("The staging DNS nameservers have no address.");
+  return addresses;
 }
 
 function authoritativeResolver(address) {
@@ -56,7 +55,7 @@ export async function waitForStagingDns(hostname, dependencies = {}) {
   const resolvers = (await zoneNameserverAddresses(hostname, system)).map(createResolver);
   const deadline = now() + STAGING_DNS_TIMEOUT_MS;
   let rounds = 0;
-  for (;;) {
+  while (now() < deadline) {
     const published = await Promise.all(
       resolvers.map((resolver) =>
         resolver.resolve4(hostname).then(
@@ -65,12 +64,13 @@ export async function waitForStagingDns(hostname, dependencies = {}) {
         )
       )
     );
+    // Accept only a round that ends inside the time limit.
+    if (now() > deadline) break;
     rounds = published.every(Boolean) ? rounds + 1 : 0;
     if (rounds >= STAGING_DNS_ROUNDS) return resolvers.length;
-    if (now() >= deadline)
-      throw new Error("The zone nameservers did not publish the staging hostname in 300 seconds.");
-    await sleep(STAGING_DNS_INTERVAL_MS);
+    await sleep(Math.min(STAGING_DNS_INTERVAL_MS, Math.max(0, deadline - now())));
   }
+  throw new Error("The zone nameservers did not publish the staging hostname in 300 seconds.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

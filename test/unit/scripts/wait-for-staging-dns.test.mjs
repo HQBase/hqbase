@@ -6,13 +6,12 @@ import {
   waitForStagingDns
 } from "../../../scripts/release/wait-for-staging-dns.mjs";
 
-const hostname = "app.staging.example.test";
+const hostname = "app.example.test";
 const noData = () => Object.assign(new Error("no data"), { code: "ENODATA" });
 
 function systemResolver() {
   return {
     resolveNs: vi.fn(async (name) => {
-      if (name === "staging.example.test") throw noData();
       if (name === "example.test") return ["ns1.example.net", "ns2.example.net"];
       throw new Error(`unexpected NS query for ${name}`);
     }),
@@ -90,12 +89,48 @@ it("fails with a clear reason when the record does not appear in time", async ()
   expect(sleep).toHaveBeenCalledTimes(STAGING_DNS_TIMEOUT_MS / STAGING_DNS_INTERVAL_MS);
 });
 
-it("rejects a hostname that has no DNS zone above it", async () => {
+it("refuses a hostname that is not directly below its zone, and asks only for the parent", async () => {
   const system = { resolveNs: vi.fn(async () => Promise.reject(noData())), resolve4: vi.fn() };
   await expect(
-    waitForStagingDns(hostname, { system, createResolver: vi.fn(), sleep: vi.fn() })
-  ).rejects.toThrow("no DNS zone above it");
-  expect(system.resolveNs.mock.calls.flat()).toEqual(["staging.example.test", "example.test"]);
+    waitForStagingDns("app.staging.example.test", {
+      system,
+      createResolver: vi.fn(),
+      sleep: vi.fn()
+    })
+  ).rejects.toThrow("must be directly below its DNS zone");
+  expect(system.resolveNs.mock.calls.flat()).toEqual(["staging.example.test"]);
+});
+
+it("refuses a hostname whose parent is a top-level domain without a DNS query", async () => {
+  const system = { resolveNs: vi.fn(), resolve4: vi.fn() };
+  await expect(
+    waitForStagingDns("example.test", { system, createResolver: vi.fn(), sleep: vi.fn() })
+  ).rejects.toThrow("must be directly below its DNS zone");
+  expect(system.resolveNs).not.toHaveBeenCalled();
+});
+
+it("does not accept successful rounds that end after the time limit", async () => {
+  let clock = 0;
+  const slow = () => ({
+    resolve4: vi.fn(async () => {
+      // Each round takes 120 seconds, so the third successful round ends after the time limit.
+      clock += STAGING_DNS_TIMEOUT_MS / 5;
+      return ["203.0.113.7"];
+    })
+  });
+  const sleep = vi.fn(async (ms) => {
+    clock += ms;
+  });
+
+  await expect(
+    waitForStagingDns(hostname, {
+      system: systemResolver(),
+      createResolver: vi.fn(slow),
+      sleep,
+      now: () => clock
+    })
+  ).rejects.toThrow("in 300 seconds");
+  expect(sleep).toHaveBeenCalledTimes(STAGING_DNS_ROUNDS - 1);
 });
 
 it("stops when the system resolver fails for a reason other than a missing record", async () => {
