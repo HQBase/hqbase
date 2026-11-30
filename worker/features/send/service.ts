@@ -25,6 +25,7 @@ import {
   totalAttachmentBytes
 } from "./content-attachments";
 import { deliverPreparedMail } from "./delivery";
+import { requireSendableMessageSize } from "./message-size";
 import { identifySend, makeSendPayload, resumeSend, type SendIdentity } from "./operations";
 import { buildReplyChainContext } from "./reply-body";
 import type { ReplyMessageInput, SendMessageInput } from "./validation";
@@ -66,6 +67,8 @@ export async function sendNewMessage(
     ...preparedContextAttachments
   ];
   requireAttachmentLimits(attachments);
+  // Check the size before storing the body, so a refused message leaves no object behind.
+  requireSendableMessageSize(body, attachments);
   const email = {
     from: { name: mailbox.displayName, email: mailbox.address },
     to: input.to,
@@ -195,6 +198,7 @@ export async function replyToMessage(
   const preparedQuotedAttachments = prepareStoredAttachments(quoted.inlineAttachments, timestamp);
   const outgoingAttachments = [...baseAttachments, ...preparedQuotedAttachments];
   requireAttachmentLimits(outgoingAttachments);
+  requireSendableMessageSize(body, outgoingAttachments);
   const storedBody = await storeMessageBody(
     env.MAIL_OBJECTS,
     body.text,

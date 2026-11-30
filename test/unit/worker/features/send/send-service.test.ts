@@ -372,6 +372,7 @@ describe("send service", () => {
           cc: [],
           draftId: "draft-1",
           from: mailbox.address,
+          html: "<p>Here is the recording.</p>",
           subject: "Recording",
           text: "Here is the recording.",
           to: ["owner@example.com"]
@@ -693,6 +694,58 @@ describe("send service", () => {
     expect(put).toHaveBeenCalledWith("sent/2026-07-10/html-1/body.html", quotedHtml, {
       httpMetadata: { contentType: "text/html; charset=utf-8" }
     });
+  });
+
+  it("refuses an oversized reply before it stores the body", async () => {
+    vi.mocked(getMessageDetail).mockResolvedValue({
+      ...sentSummary,
+      attachments: [],
+      bcc: [],
+      cc: [],
+      deliveredToAddress: "support@example.com",
+      direction: "inbound",
+      folder: "inbox",
+      fromAddress: "owner@example.com",
+      fromName: "Owner Example",
+      htmlAvailable: false,
+      inReplyTo: null,
+      messageId: "<original@example.com>",
+      references: [],
+      textBody: "Original"
+    });
+    vi.mocked(draftAttachmentObjects).mockResolvedValue([
+      {
+        id: "attachment-wav",
+        draftId: "draft-1",
+        filename: "recording.wav",
+        contentType: "audio/wav",
+        sizeBytes: 22_815_738,
+        contentId: null,
+        r2Key: "drafts/user-1/draft-1/attachment-wav",
+        content: new Uint8Array([1, 2, 3]).buffer
+      }
+    ]);
+
+    await expect(
+      replyToMessage(
+        env,
+        {
+          attachmentIds: ["attachment-wav"],
+          bcc: [],
+          cc: [],
+          draftId: "draft-1",
+          from: mailbox.address,
+          html: "<p>Reply</p>",
+          messageId: "message-1",
+          text: "Reply",
+          to: ["owner@example.com"]
+        },
+        "user-1"
+      )
+    ).rejects.toMatchObject({ code: "ATTACHMENTS_TOO_LARGE", status: 413 });
+    expect(put).not.toHaveBeenCalled();
+    expect(reserveSend).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("quotes accessible thread messages through the selected reply target", async () => {

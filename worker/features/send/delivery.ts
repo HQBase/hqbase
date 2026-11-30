@@ -20,6 +20,7 @@ export async function deliverPreparedMail(
   email: Parameters<SendEmail["send"]>[0],
   attachments: StoredOutgoingAttachment[]
 ) {
+  // The callers check first. Check again here so that no caller can start an oversized send.
   requireSendableMessageSize(email, attachments);
   await stageOutgoingAttachments(env.MAIL_OBJECTS, attachments);
   const operation = await reserveSend(env, identity, payload);
