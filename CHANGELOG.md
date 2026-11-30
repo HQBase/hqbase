@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.8
+
+### Fixed
+
+- Wait until the nameservers of the staging DNS zone publish the staging hostname before a release
+  check sends its first request to it. Before, a check could ask too early, and the test runner
+  could keep a "no record" answer for 30 minutes. Release checks then failed for that time. This
+  version does not change the app.
+
 ## 1.4.7
 
 ### Fixed
