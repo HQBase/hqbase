@@ -40,6 +40,26 @@ describe("message size", () => {
     ).toThrowError(expect.objectContaining({ code: "ATTACHMENTS_TOO_LARGE", status: 413 }));
   });
 
+  it("counts headers at their real size", () => {
+    const references = Array.from({ length: 10_000 }, (_, index) => `<m${index}@example.com>`).join(
+      " "
+    );
+    const plain = estimatedMessageBytes({ text: "Hi" }, []);
+    const threaded = { text: "Hi", subject: "Re: Plan", headers: { References: references } };
+    expect(estimatedMessageBytes(threaded, [])).toBeGreaterThan(plain + references.length);
+    // Attachments and bodies are parts, not headers, so they count once.
+    const withFiles = { text: "Hi", attachments: [{ content: "x".repeat(1000) }] };
+    expect(estimatedMessageBytes(withFiles, [])).toBe(plain);
+    // 18 MiB of files fits with a short thread and does not fit with 1 MiB of References.
+    const longThread = { text: "Hi", headers: { References: "x".repeat(1024 * 1024) } };
+    expect(() =>
+      requireSendableMessageSize({ text: "Hi" }, [{ sizeBytes: 18 * mib }])
+    ).not.toThrow();
+    expect(() => requireSendableMessageSize(longThread, [{ sizeBytes: 18 * mib }])).toThrowError(
+      expect.objectContaining({ code: "ATTACHMENTS_TOO_LARGE" })
+    );
+  });
+
   it("counts large bodies toward the same limit", () => {
     const html = `<p>${"x".repeat(2 * mib)}</p>`;
     expect(() =>

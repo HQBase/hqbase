@@ -67,14 +67,18 @@ export async function sendNewMessage(
     ...preparedContextAttachments
   ];
   requireAttachmentLimits(attachments);
-  // Check the size before storing the body, so a refused message leaves no object behind.
-  requireSendableMessageSize(body, attachments);
   const email = {
     from: { name: mailbox.displayName, email: mailbox.address },
     to: input.to,
+    ...(input.cc.length ? { cc: input.cc } : {}),
+    ...(input.bcc.length ? { bcc: input.bcc } : {}),
     subject: input.subject,
-    text: body.text
+    text: body.text,
+    ...(body.html ? { html: body.html } : {}),
+    ...(attachments.length ? { attachments: attachments.map(asEmailAttachment) } : {})
   };
+  // Check the whole message before storing the body, so a refused message leaves no object behind.
+  requireSendableMessageSize(email, attachments);
   const storedBody = await storeMessageBody(
     env.MAIL_OBJECTS,
     body.text,
@@ -109,19 +113,7 @@ export async function sendNewMessage(
     attachments,
     true
   );
-  return deliverPreparedMail(
-    env,
-    identity,
-    payload,
-    {
-      ...email,
-      ...(input.cc.length ? { cc: input.cc } : {}),
-      ...(input.bcc.length ? { bcc: input.bcc } : {}),
-      ...(body.html ? { html: body.html } : {}),
-      ...(attachments.length ? { attachments: attachments.map(asEmailAttachment) } : {})
-    },
-    attachments
-  );
+  return deliverPreparedMail(env, identity, payload, email, attachments);
 }
 
 export async function replyToMessage(
@@ -198,7 +190,24 @@ export async function replyToMessage(
   const preparedQuotedAttachments = prepareStoredAttachments(quoted.inlineAttachments, timestamp);
   const outgoingAttachments = [...baseAttachments, ...preparedQuotedAttachments];
   requireAttachmentLimits(outgoingAttachments);
-  requireSendableMessageSize(body, outgoingAttachments);
+  const email = {
+    from: { name: mailbox.displayName, email: mailbox.address },
+    to,
+    ...(input.cc.length ? { cc: input.cc } : {}),
+    ...(input.bcc.length ? { bcc: input.bcc } : {}),
+    subject: ensureReplySubject(original.subject),
+    text: body.text,
+    headers: {
+      ...(original.messageId ? { "In-Reply-To": original.messageId } : {}),
+      References: references.join(" ")
+    },
+    ...(body.html ? { html: body.html } : {}),
+    ...(outgoingAttachments.length
+      ? { attachments: outgoingAttachments.map(asEmailAttachment) }
+      : {})
+  };
+  // The threading headers have no length limit, so the check counts them too.
+  requireSendableMessageSize(email, outgoingAttachments);
   const storedBody = await storeMessageBody(
     env.MAIL_OBJECTS,
     body.text,
@@ -235,28 +244,7 @@ export async function replyToMessage(
     outgoingAttachments,
     false
   );
-  return deliverPreparedMail(
-    env,
-    identity,
-    payload,
-    {
-      from: { name: mailbox.displayName, email: mailbox.address },
-      to,
-      ...(input.cc.length ? { cc: input.cc } : {}),
-      ...(input.bcc.length ? { bcc: input.bcc } : {}),
-      subject: ensureReplySubject(original.subject),
-      text: body.text,
-      headers: {
-        ...(original.messageId ? { "In-Reply-To": original.messageId } : {}),
-        References: references.join(" ")
-      },
-      ...(body.html ? { html: body.html } : {}),
-      ...(outgoingAttachments.length
-        ? { attachments: outgoingAttachments.map(asEmailAttachment) }
-        : {})
-    },
-    outgoingAttachments
-  );
+  return deliverPreparedMail(env, identity, payload, email, outgoingAttachments);
 }
 
 async function ensureActiveMailbox(db: D1Database, address: string): Promise<Mailbox> {
