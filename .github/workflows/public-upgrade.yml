@@ -92,6 +92,7 @@ jobs:
             node scripts/release/bootstrap.mjs --config ".hqbase/deployments/$DEPLOYMENT_NAME/wrangler.jsonc"
       - name: Verify and record the source Worker deployment
         run: |
+          node scripts/release/wait-for-staging-dns.mjs "$HQBASE_STAGING_URL"
           healthy=false
           source_deadline=$((SECONDS + 300))
           for attempt in $(seq 1 150); do

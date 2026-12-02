@@ -156,6 +156,7 @@ jobs:
           jq -e '.[0].results[0].fixture_row_count == 0' <<<"$cleanup"
       - name: Wait for the disposable custom domain
         run: |
+          node scripts/release/wait-for-staging-dns.mjs "$HQBASE_STAGING_URL"
           readiness_paths=(
             "/api/health"
             "/.well-known/oauth-protected-resource/api/v2"

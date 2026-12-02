@@ -449,3 +449,18 @@ describe("staging workflow lifecycle record", () => {
     expect(promotion).not.toContain("release:package");
   });
 });
+
+describe("staging DNS wait", () => {
+  it.each([
+    ["release", releaseWorkflow],
+    ["public upgrade", publicUpgradeWorkflow],
+    ["staging", workflow]
+  ])("asks the zone nameservers before the %s workflow first requests the staging hostname", (_name, text) => {
+    const wait = text.indexOf(
+      'node scripts/release/wait-for-staging-dns.mjs "$HQBASE_STAGING_URL"'
+    );
+    const firstRequest = text.search(/"\$HQBASE_STAGING_URL(\/|\$path)/);
+    expect(wait).toBeGreaterThan(-1);
+    expect(firstRequest).toBeGreaterThan(wait);
+  });
+});

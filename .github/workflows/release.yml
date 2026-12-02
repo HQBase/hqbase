@@ -258,6 +258,7 @@ jobs:
             node "$oldest_updater" --config "$oldest_config"
       - name: Wait for the previous stable release
         run: |
+          node scripts/release/wait-for-staging-dns.mjs "$HQBASE_STAGING_URL"
           for attempt in $(seq 1 150); do
             if curl --fail --silent --show-error \
               -H "CF-Access-Client-Id: $HQBASE_STAGING_ACCESS_CLIENT_ID" \
