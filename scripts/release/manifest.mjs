@@ -7,7 +7,8 @@ import { workerNameFromConfig } from "./worker-deploy.mjs";
 const root = resolve(import.meta.dirname, "../..");
 const packageVersion = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
 const publicKey = "MCowBQYDK2VwAyEARmCVvXVUDzwewmIDAVez9Uyv2K+7ylU6+YhR5iN2WTc=";
-const stableManifestUrl = "https://github.com/HQBase/hqbase/releases/latest/download/stable.json";
+export const stableManifestUrl =
+  "https://github.com/HQBase/hqbase/releases/latest/download/stable.json";
 
 export async function loadVerifiedRelease(options = {}) {
   const fetcher = options.fetcher ?? fetch;
