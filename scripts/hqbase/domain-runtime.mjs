@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { oneLineSql } from "../shell.mjs";
 import { configPath } from "./manifest.mjs";
 
 const discoveryPaths = ["/api/v2/openapi.json", "/api/v1/openapi.json"];
@@ -132,7 +133,7 @@ function executeD1(manifest, statements, runCommand) {
       "--yes",
       "--json",
       "--command",
-      `${statements.join("; ")};`,
+      oneLineSql(`${statements.join("; ")};`),
       "--config",
       configPath(manifest.name)
     ],

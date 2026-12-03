@@ -536,6 +536,16 @@ describe("HQBase release deployment", () => {
     ).toThrow("wrangler d1 execute exited with status 1");
     expect(emitted).toBe("D1 update failed");
   });
+  it("sends release bookkeeping SQL on one line for Windows batch files", () => {
+    let sent;
+    executeSql("/release", "UPDATE release_state\n  SET installed_version = '0.1.12'", {
+      attempt: (_command, args) => {
+        sent = args[args.indexOf("--command") + 1];
+        return { status: 0, stdout: "", stderr: "" };
+      }
+    });
+    expect(sent).toBe("UPDATE release_state SET installed_version = '0.1.12'");
+  });
   it("keeps the generated secret out of Deploy to Cloudflare form metadata", () => {
     const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
     expect(packageJson.cloudflare.bindings).not.toHaveProperty("BETTER_AUTH_SECRET");

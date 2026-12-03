@@ -1,4 +1,5 @@
 import { parseD1Rows } from "../release/after-deploy-state.mjs";
+import { oneLineSql } from "../shell.mjs";
 import { run } from "./command.mjs";
 import { authenticationHeaders, readWranglerAuthentication } from "./empty-r2.mjs";
 import { configPath } from "./manifest.mjs";
@@ -21,7 +22,7 @@ export function inspectRelease(manifest) {
         "--remote",
         "--json",
         "--command",
-        releaseInspectionSql,
+        oneLineSql(releaseInspectionSql),
         "--config",
         configPath(manifest.name)
       ],

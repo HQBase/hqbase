@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { oneLineSql } from "../shell.mjs";
 import { attemptRun, emitCommandOutput } from "./command.mjs";
 
 export const pendingSendGuards = [
@@ -278,7 +279,7 @@ export function queryRemoteD1(source, sql, options = {}) {
     "--remote",
     "--json",
     "--command",
-    sql,
+    oneLineSql(sql),
     "--config",
     "wrangler.jsonc"
   ];
