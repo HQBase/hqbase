@@ -11,11 +11,13 @@ overrides:
   '@hono/node-server': 2.1.11
   '@tiptap/extension-bubble-menu': 3.30.5
   '@tiptap/extension-floating-menu': 3.30.5
+  cross-spawn: 7.1.2
   hono: 4.13.23
   fast-uri: 3.1.9
   ip-address: 10.7.7
   nanoid@3: 3.3.18
   qs: 6.16.2
+  ws@8: 8.23.1
   postcss: 8.5.23
 
 minimumReleaseAgeExclude:

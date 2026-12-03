@@ -2,6 +2,7 @@ import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createRestrictedDirectory } from "../secure-directory.mjs";
+import { oneLineSql } from "../shell.mjs";
 import { isWorkerNotFound } from "./active-version.mjs";
 import { attemptRun, emitCommandOutput, run } from "./command.mjs";
 
@@ -125,7 +126,7 @@ export function executeSql(cwd, command, options = {}) {
       "DB",
       "--remote",
       "--command",
-      command,
+      oneLineSql(command),
       "--config",
       "wrangler.jsonc"
     ],

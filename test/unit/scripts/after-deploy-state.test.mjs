@@ -10,6 +10,7 @@ import {
   parseD1Rows,
   queryRemoteD1
 } from "../../../scripts/release/after-deploy-state.mjs";
+import { oneLineSql } from "../../../scripts/shell.mjs";
 
 const migrationsDirectory = resolve(import.meta.dirname, "../../../migrations");
 const afterDeployMigrationsDirectory = resolve(
@@ -154,7 +155,11 @@ describe("after-deploy state inspection", () => {
     ).toEqual([{ item: "table:drafts" }, { item: "column:drafts.id" }]);
     expect(attempts).toHaveLength(1);
     expect(attempts[0]).toMatchObject({ command: "pnpm", cwd: "/source" });
-    expect(attempts[0].args[attempts[0].args.indexOf("--command") + 1]).toBe(afterDeploySchemaSql);
+    // Windows starts pnpm through cmd.exe, which cannot carry a line break inside an argument.
+    expect(attempts[0].args[attempts[0].args.indexOf("--command") + 1]).toBe(
+      oneLineSql(afterDeploySchemaSql)
+    );
+    expect(attempts[0].args[attempts[0].args.indexOf("--command") + 1]).not.toMatch(/[\r\n]/);
 
     const captures = [];
     expect(
