@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { spawnProcess } from "../../../scripts/shell.mjs";
 
@@ -49,5 +52,56 @@ describe("child process arguments", () => {
     ];
 
     expect(childArgv(args)).toEqual(args);
+  });
+});
+
+// On Windows, `pnpm` is often a global batch file outside `node_modules/.bin`. cmd.exe reads the
+// arguments of such a file a second time when the file forwards them with `%*`.
+describe.runIf(process.platform === "win32")("batch file arguments", () => {
+  function batchArgv(args) {
+    const directory = mkdtempSync(join(tmpdir(), "hqbase-batch-"));
+    try {
+      const batch = join(directory, "echo-args.cmd");
+      writeFileSync(
+        batch,
+        `@"${process.execPath}" -e "console.log(JSON.stringify(process.argv.slice(1)))" -- %*\r\n`
+      );
+      const result = spawnProcess(batch, args, { encoding: "utf8" });
+      if (result.error) throw result.error;
+      if (result.status !== 0) {
+        throw new Error(`batch file exited with ${result.status}: ${result.stderr.trim()}`);
+      }
+      return JSON.parse(result.stdout);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  it("delivers updater arguments to the batch file unchanged", () => {
+    const args = [
+      "exec",
+      "wrangler",
+      "d1",
+      "execute",
+      "DB",
+      "--command",
+      "UPDATE release_state SET installed_version = '1.4.7', updated_at = datetime('now') WHERE singleton = 1",
+      "--command",
+      `SELECT 'foreign-key:drafts.' || "from" || '->' || "table" AS item FROM pragma_foreign_key_list('drafts') WHERE "from" IN ('user_id', 'principal_id')`,
+      "--command",
+      "SELECT hostname FROM workspace_hosts WHERE hostname LIKE '%.example.com'",
+      "--config",
+      "C:\\Program Files\\repo\\wrangler.jsonc",
+      "--var",
+      "HQBASE_WORKER_NAME:hqbase-qa",
+      "literal %USERNAME% here",
+      "a&b",
+      "c|d",
+      "e>f",
+      "g^h",
+      "(i)"
+    ];
+
+    expect(batchArgv(args)).toEqual(args);
   });
 });
