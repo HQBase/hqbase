@@ -125,7 +125,9 @@ describe.runIf(process.platform === "win32")("batch file arguments", () => {
       "c|d",
       "e>f",
       "g^h",
-      "(i)"
+      "(i)",
+      // An unpaired quote ends cmd.exe quoting on its second read (GHSA-ghv9-86vm-4v8m).
+      '" & echo injected & "'
     ];
 
     expect(batchArgv(args)).toEqual(args);
