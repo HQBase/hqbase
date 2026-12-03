@@ -34,6 +34,12 @@ export async function loadVerifiedRelease(options = {}) {
     );
   }
 
+  return { bytes: await verifyReleaseArtifact(manifest, { ...options, fetcher }), manifest };
+}
+
+// Download the archive that a verified record names and check its size and digest.
+export async function verifyReleaseArtifact(manifest, options = {}) {
+  const fetcher = options.fetcher ?? fetch;
   let bytes;
   if (options.artifactFile) {
     bytes = readFileSync(resolve(options.artifactFile));
@@ -49,7 +55,7 @@ export async function loadVerifiedRelease(options = {}) {
   ) {
     throw new Error("Release artifact integrity check failed.");
   }
-  return { bytes, manifest };
+  return bytes;
 }
 
 export function verifyManifest(envelope, publicKeyBase64 = publicKey, channel = "stable") {

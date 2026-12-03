@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -6,6 +7,7 @@ import {
   waitForNightlyPointer,
   waitForStablePublication
 } from "../../../scripts/release/channels.mjs";
+import { verifyReleaseArtifact } from "../../../scripts/release/manifest.mjs";
 
 const expected = { version: "1.4.1", artifact: { sha256: "a".repeat(64) } };
 
@@ -82,4 +84,42 @@ it("promotion waits for the public Stable record instead of one immediate read",
   const publication = promote.slice(promote.indexOf('"--latest"'));
   expect(publication).toContain("await waitForStablePublication(manifest)");
   expect(publication).not.toContain("loadVerifiedRelease(");
+  // The record names the archive. The public archive bytes must still match it.
+  expect(publication.indexOf("await verifyReleaseArtifact(manifest")).toBeGreaterThan(
+    publication.indexOf("await waitForStablePublication(manifest)")
+  );
+});
+
+describe("public archive check", () => {
+  const bytes = Buffer.from("signed archive");
+  const record = {
+    artifact: {
+      url: "https://example.com/hqbase.tar.gz",
+      size: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex")
+    }
+  };
+
+  it("accepts the archive bytes that the record names", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(bytes));
+    await expect(verifyReleaseArtifact(record, { fetcher })).resolves.toEqual(bytes);
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(record.artifact.url);
+  });
+
+  it.each([
+    ["changed bytes", { ...record.artifact, sha256: "b".repeat(64) }],
+    ["a changed size", { ...record.artifact, size: bytes.length + 1 }]
+  ])("rejects %s", async (_case, artifact) => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(bytes));
+    await expect(verifyReleaseArtifact({ artifact }, { fetcher })).rejects.toThrow(
+      "Release artifact integrity check failed."
+    );
+  });
+
+  it("rejects a failed download", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response("", { status: 404 }));
+    await expect(verifyReleaseArtifact(record, { fetcher })).rejects.toThrow(
+      "Release download failed (404)."
+    );
+  });
 });

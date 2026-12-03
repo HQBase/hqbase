@@ -9,7 +9,8 @@ import {
   compareVersions,
   loadVerifiedRelease,
   stableManifestUrl,
-  verifyManifest
+  verifyManifest,
+  verifyReleaseArtifact
 } from "./manifest.mjs";
 import { fetchPublicAsset } from "./public-assets.mjs";
 import { assertStableReleaseVersion } from "./version.mjs";
@@ -264,6 +265,7 @@ async function promote(version) {
       throw error;
     }
     const reads = await waitForStablePublication(manifest);
+    await verifyReleaseArtifact(manifest, { fetcher: fetchPublicAsset });
     if (api("git/ref/heads/deploy").object.sha !== manifest.sourceCommit) {
       throw new Error("Stable publication verification failed.");
     }
