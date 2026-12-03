@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   PUBLIC_RECORD_INTERVAL_MS,
   PUBLIC_RECORD_READS,
+  PUBLIC_RECORD_WAIT_MS,
   waitForNightlyPointer,
   waitForStablePublication
 } from "../../../scripts/release/channels.mjs";
@@ -62,8 +63,29 @@ describe.each([
     expect(sleep).toHaveBeenCalledTimes(60);
   });
 
+  it("starts no new read after five minutes when reads are slow", async () => {
+    // A read that retries a 404 for 58 seconds, then gets an older record.
+    let clock = 0;
+    const now = () => clock;
+    const readManifest = vi.fn(async () => {
+      clock += 58_000;
+      return { ...expected, version: "1.4.0" };
+    });
+    const sleep = vi.fn(async (ms) => {
+      clock += ms;
+    });
+    await expect(wait(expected, { readManifest, sleep, now })).rejects.toThrow(
+      `${name} did not advance to the verified candidate.`
+    );
+    expect(readManifest).toHaveBeenCalledTimes(5);
+    expect(sleep).toHaveBeenCalledTimes(4);
+    expect(clock).toBe(310_000);
+    expect(clock).toBeLessThanOrEqual(PUBLIC_RECORD_WAIT_MS + PUBLIC_RECORD_INTERVAL_MS + 58_000);
+  });
+
   it("waits five minutes inside the job time limit", () => {
-    const waitMs = (PUBLIC_RECORD_READS - 1) * PUBLIC_RECORD_INTERVAL_MS;
+    const waitMs = PUBLIC_RECORD_WAIT_MS;
+    expect(waitMs).toBe((PUBLIC_RECORD_READS - 1) * PUBLIC_RECORD_INTERVAL_MS);
     expect(waitMs).toBe(5 * 60_000);
     const text = readFileSync(
       new URL(`../../../.github/workflows/${workflow}`, import.meta.url),

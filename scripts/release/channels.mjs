@@ -171,16 +171,22 @@ async function publish(version) {
 // GitHub can serve a replaced release record for more than one minute after a change.
 export const PUBLIC_RECORD_READS = 61;
 export const PUBLIC_RECORD_INTERVAL_MS = 5_000;
+export const PUBLIC_RECORD_WAIT_MS = (PUBLIC_RECORD_READS - 1) * PUBLIC_RECORD_INTERVAL_MS;
 
 // Only an older record with a valid signature is a delay. Any other difference stops at once.
+// Slow reads, such as reads that retry a 404, use the same five minutes. No new read starts after
+// that time, so the job keeps time for its later checks.
 async function waitForPublicRecord(expected, name, readManifest, options) {
   const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? Date.now;
+  const deadline = now() + PUBLIC_RECORD_WAIT_MS;
   for (let attempt = 0; attempt < PUBLIC_RECORD_READS; attempt += 1) {
     const published = await readManifest();
     const order = compareVersions(published.version, expected.version);
     if (order === 0 && published.artifact.sha256 === expected.artifact.sha256) return attempt + 1;
     if (order >= 0) throw new Error(`${name} verification failed.`);
-    if (attempt < PUBLIC_RECORD_READS - 1) await sleep(PUBLIC_RECORD_INTERVAL_MS);
+    if (attempt === PUBLIC_RECORD_READS - 1 || now() >= deadline) break;
+    await sleep(PUBLIC_RECORD_INTERVAL_MS);
   }
   throw new Error(`${name} did not advance to the verified candidate.`);
 }
