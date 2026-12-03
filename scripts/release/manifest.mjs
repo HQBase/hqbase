@@ -7,7 +7,8 @@ import { workerNameFromConfig } from "./worker-deploy.mjs";
 const root = resolve(import.meta.dirname, "../..");
 const packageVersion = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
 const publicKey = "MCowBQYDK2VwAyEARmCVvXVUDzwewmIDAVez9Uyv2K+7ylU6+YhR5iN2WTc=";
-const stableManifestUrl = "https://github.com/HQBase/hqbase/releases/latest/download/stable.json";
+export const stableManifestUrl =
+  "https://github.com/HQBase/hqbase/releases/latest/download/stable.json";
 
 export async function loadVerifiedRelease(options = {}) {
   const fetcher = options.fetcher ?? fetch;
@@ -33,6 +34,12 @@ export async function loadVerifiedRelease(options = {}) {
     );
   }
 
+  return { bytes: await verifyReleaseArtifact(manifest, { ...options, fetcher }), manifest };
+}
+
+// Download the archive that a verified record names and check its size and digest.
+export async function verifyReleaseArtifact(manifest, options = {}) {
+  const fetcher = options.fetcher ?? fetch;
   let bytes;
   if (options.artifactFile) {
     bytes = readFileSync(resolve(options.artifactFile));
@@ -48,7 +55,7 @@ export async function loadVerifiedRelease(options = {}) {
   ) {
     throw new Error("Release artifact integrity check failed.");
   }
-  return { bytes, manifest };
+  return bytes;
 }
 
 export function verifyManifest(envelope, publicKeyBase64 = publicKey, channel = "stable") {

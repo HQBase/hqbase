@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertPromotion } from "./channel-policy.mjs";
-import { compareVersions, loadVerifiedRelease, verifyManifest } from "./manifest.mjs";
+import {
+  compareVersions,
+  loadVerifiedRelease,
+  stableManifestUrl,
+  verifyManifest,
+  verifyReleaseArtifact
+} from "./manifest.mjs";
 import { fetchPublicAsset } from "./public-assets.mjs";
 import { assertStableReleaseVersion } from "./version.mjs";
 
@@ -162,23 +168,40 @@ async function publish(version) {
   console.log(`Nightly ${version} is verified. Stable remains ${before.tag_name}.`);
 }
 
-// GitHub can serve the replaced pointer for more than one minute after an upload.
-export const NIGHTLY_POINTER_READS = 61;
-export const NIGHTLY_POINTER_INTERVAL_MS = 5_000;
+// GitHub can serve a replaced release record for more than one minute after a change.
+export const PUBLIC_RECORD_READS = 61;
+export const PUBLIC_RECORD_INTERVAL_MS = 5_000;
+export const PUBLIC_RECORD_WAIT_MS = (PUBLIC_RECORD_READS - 1) * PUBLIC_RECORD_INTERVAL_MS;
 
-export async function waitForNightlyPointer(expected, options = {}) {
-  const readManifest =
-    options.readManifest ??
-    (async () => verifyManifest(await json(`${base}/nightly/nightly.json`), undefined, "nightly"));
+// Only an older record with a valid signature is a delay. Any other difference stops at once.
+// Slow reads, such as reads that retry a 404, use the same five minutes. No new read starts after
+// that time, so the job keeps time for its later checks.
+async function waitForPublicRecord(expected, name, readManifest, options) {
   const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  for (let attempt = 0; attempt < NIGHTLY_POINTER_READS; attempt += 1) {
+  const now = options.now ?? Date.now;
+  const deadline = now() + PUBLIC_RECORD_WAIT_MS;
+  for (let attempt = 0; attempt < PUBLIC_RECORD_READS; attempt += 1) {
     const published = await readManifest();
     const order = compareVersions(published.version, expected.version);
     if (order === 0 && published.artifact.sha256 === expected.artifact.sha256) return attempt + 1;
-    if (order >= 0) throw new Error("Nightly pointer verification failed.");
-    if (attempt < NIGHTLY_POINTER_READS - 1) await sleep(NIGHTLY_POINTER_INTERVAL_MS);
+    if (order >= 0) throw new Error(`${name} verification failed.`);
+    if (attempt === PUBLIC_RECORD_READS - 1 || now() >= deadline) break;
+    await sleep(PUBLIC_RECORD_INTERVAL_MS);
   }
-  throw new Error("Nightly pointer did not advance to the verified candidate.");
+  throw new Error(`${name} did not advance to the verified candidate.`);
+}
+
+export function waitForNightlyPointer(expected, options = {}) {
+  const readManifest =
+    options.readManifest ??
+    (async () => verifyManifest(await json(`${base}/nightly/nightly.json`), undefined, "nightly"));
+  return waitForPublicRecord(expected, "Nightly pointer", readManifest, options);
+}
+
+export function waitForStablePublication(expected, options = {}) {
+  const readManifest =
+    options.readManifest ?? (async () => verifyManifest(await json(stableManifestUrl)));
+  return waitForPublicRecord(expected, "Stable publication", readManifest, options);
 }
 
 async function promote(version) {
@@ -247,17 +270,14 @@ async function promote(version) {
       }
       throw error;
     }
-    const { manifest: published } = await loadVerifiedRelease({
-      expectedVersion: version,
-      fetcher: fetchPublicAsset
-    });
-    if (
-      published.artifact.sha256 !== manifest.artifact.sha256 ||
-      api("git/ref/heads/deploy").object.sha !== manifest.sourceCommit
-    ) {
+    const reads = await waitForStablePublication(manifest);
+    await verifyReleaseArtifact(manifest, { fetcher: fetchPublicAsset });
+    if (api("git/ref/heads/deploy").object.sha !== manifest.sourceCommit) {
       throw new Error("Stable publication verification failed.");
     }
-    console.log(`Stable ${version} uses the tested archive ${manifest.artifact.sha256}.`);
+    console.log(
+      `Stable ${version} uses the tested archive ${manifest.artifact.sha256} after ${reads} public reads.`
+    );
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
