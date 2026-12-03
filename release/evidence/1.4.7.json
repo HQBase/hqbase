@@ -1,0 +1,19 @@
+{
+  "version": "1.4.7",
+  "artifactSha256": "0e11a06b071ff250ea73d437bf14694a2a0dbcc2e0e686bbbef612816f4c7c8b",
+  "sourceCommit": "7fb57b7fcabc378935840d101c4b244e2bd71101",
+  "successorVersion": "1.4.8",
+  "publicUpgradeRunId": "46994311173",
+  "reportUrl": "https://github.com/HQBase/hqbase/issues/157",
+  "startedAt": "2026-11-30T04:20:00Z",
+  "finishedAt": "2026-11-30T05:20:00Z",
+  "checks": {
+    "send": true,
+    "receive": true,
+    "attachments": true,
+    "search": true,
+    "backgroundJobs": true,
+    "backupRestore": true,
+    "noOpenBlockers": true
+  }
+}
